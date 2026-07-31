@@ -25,6 +25,7 @@ func TestMinimumWage2026(t *testing.T) {
 	assertMoney(t, "stamp_tax", result.Bases.StampTax, "0.00")
 	assertMoney(t, "net_pay", result.NetPay, "28075.50")
 	assertMoney(t, "next_state", result.NextState.CumulativeIncomeTaxBaseBeforePeriod, "28075.50")
+	assertMoney(t, "next minimum wage state", result.NextState.CumulativeMinimumWageTaxBaseBeforePeriod, "28075.50")
 }
 
 func TestCumulativeStateCanBePassedToNextPeriod(t *testing.T) {
@@ -41,6 +42,7 @@ func TestCumulativeStateCanBePassedToNextPeriod(t *testing.T) {
 
 	assertMoney(t, "second income tax", second.Bases.IncomeTax, "0.00")
 	assertMoney(t, "second next state", second.NextState.CumulativeIncomeTaxBaseBeforePeriod, "56151.00")
+	assertMoney(t, "second minimum wage state", second.NextState.CumulativeMinimumWageTaxBaseBeforePeriod, "56151.00")
 }
 
 func TestGrossSalaryAboveMinimumWage(t *testing.T) {

@@ -59,7 +59,7 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		EmployeeID:     in.Employee.OpaqueID,
 		Explanations: []string{
 			"Standart özel sektör 4/a aylık brüt ücret hesabı uygulandı.",
-			"Kümülatif gelir vergisi matrahı prior_state üzerinden alındı ve next_state olarak döndürüldü.",
+			"Kümülatif gelir vergisi ve asgari ücret istisnası matrahları prior_state üzerinden alındı ve next_state olarak döndürüldü.",
 		},
 		Warnings: []domain.Warning{
 			{Code: "employer_incentives_not_applied", Message: "İlk sürümde SGK işveren teşvik ve indirimleri uygulanmamıştır."},
@@ -131,7 +131,9 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 	if minimumWageTaxBase < 0 {
 		minimumWageTaxBase = 0
 	}
-	minimumWageTax := e.taxDelta(priorTaxBase, priorTaxBase.Add(minimumWageTaxBase))
+	priorMinimumWageTaxBase := in.PriorState.CumulativeMinimumWageTaxBaseBeforePeriod
+	currentCumulativeMinimumWageTaxBase := priorMinimumWageTaxBase.Add(minimumWageTaxBase)
+	minimumWageTax := e.taxDelta(priorMinimumWageTaxBase, currentCumulativeMinimumWageTaxBase)
 	incomeTaxExemption := money.Min(incomeTaxBeforeExemption, minimumWageTax)
 	incomeTax := incomeTaxBeforeExemption.Sub(incomeTaxExemption)
 	if incomeTax < 0 {
@@ -192,9 +194,10 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 	}
 	result.NetPay = grossTotal.Sub(employeeSGK).Sub(employeeUnemployment).Sub(incomeTax).Sub(stampTax)
 	result.NextState = domain.PriorState{
-		Year:                                in.PriorState.Year,
-		AsOfPeriod:                          in.Period,
-		CumulativeIncomeTaxBaseBeforePeriod: currentCumulativeTaxBase,
+		Year:                                     in.PriorState.Year,
+		AsOfPeriod:                               in.Period,
+		CumulativeIncomeTaxBaseBeforePeriod:      currentCumulativeTaxBase,
+		CumulativeMinimumWageTaxBaseBeforePeriod: currentCumulativeMinimumWageTaxBase,
 	}
 
 	for _, ref := range []rules.RuleRef{
@@ -247,12 +250,18 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 	if in.PriorState.CumulativeIncomeTaxBaseBeforePeriod < 0 {
 		add("invalid_amount", "prior_state.cumulative_income_tax_base_before_period", "kümülatif matrah negatif olamaz")
 	}
+	if in.PriorState.CumulativeMinimumWageTaxBaseBeforePeriod < 0 {
+		add("invalid_amount", "prior_state.cumulative_minimum_wage_tax_base_before_period", "asgari ücret istisnası kümülatif matrahı negatif olamaz")
+	}
 	if in.PriorState.AsOfPeriod != "" {
 		asOf, err := time.Parse("2006-01", in.PriorState.AsOfPeriod)
 		if err != nil {
 			add("invalid_period", "prior_state.as_of_period", "as_of_period YYYY-MM olmalıdır")
 		} else if periodErr == nil && !asOf.Before(periodTime) {
 			add("invalid_state_sequence", "prior_state.as_of_period", "as_of_period hesaplanan period'dan önce olmalıdır")
+		}
+		if in.PriorState.CumulativeMinimumWageTaxBaseBeforePeriod <= 0 {
+			add("missing_required_fact", "prior_state.cumulative_minimum_wage_tax_base_before_period", "as_of_period doluysa asgari ücret istisnası kümülatif matrahı zorunludur")
 		}
 	}
 

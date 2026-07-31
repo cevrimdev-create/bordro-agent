@@ -19,7 +19,7 @@ profil + yürürlük tarihli kural/config + çalışan verisi + dönem durumu
 ```
 
 - Motor veritabanına, kalıcı cache’e veya dosyaya çalışan verisi yazmamalı.
-- Kümülatif gelir vergisi matrahı gibi hesap için zorunlu geçmiş durum motorun içinde tutulmamalı; çağıran sistem `prior_state` olarak vermeli, motor `next_state` döndürmeli.
+- Kümülatif gelir vergisi matrahı ve asgari ücret gelir vergisi istisnası matrahı gibi hesap için zorunlu geçmiş durum motorun içinde tutulmamalı; çağıran sistem `prior_state` olarak vermeli, motor iki alanı da `next_state` içinde döndürmeli.
 - Kurallar kanun numarasıyla değil; **profil + yürürlük tarihi + kural sürümü + teşvik kodu + uygunluk şartları** birlikte tanımlanmalı.
 - Config içinde sınırlı ve doğrulanabilir bir ifade dili kullanılmalı; keyfî Go/JavaScript/Python çalıştırma desteği verilmemeli.
 - Vergi/SGK hesabı ile işe giriş-çıkış, beyanname gönderimi, ödeme ve kanıt/arşiv yükümlülükleri ayrılmalı.
@@ -176,6 +176,7 @@ Kaynak emir/karar numarası gibi kişisel veya hassas bilgiler mümkünse motoru
   ],
   "prior_state": {
     "cumulative_income_tax_base_before_period": "0.00",
+    "cumulative_minimum_wage_tax_base_before_period": "0.00",
     "year": 2026
   },
   "incentives": [],
@@ -202,7 +203,10 @@ Kimlik numarası, ad-soyad ve banka bilgisi hesap için zorunlu değilse alınma
   "taxes": [],
   "net_pay": "28075.50",
   "next_state": {
-    "cumulative_income_tax_base_after_period": "33030.00"
+    "year": 2026,
+    "as_of_period": "2026-07",
+    "cumulative_income_tax_base_before_period": "28075.50",
+    "cumulative_minimum_wage_tax_base_before_period": "28075.50"
   },
   "explanations": [],
   "warnings": [],

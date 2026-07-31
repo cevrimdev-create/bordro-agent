@@ -1,0 +1,99 @@
+# 2026 Bordro Benchmarkları
+
+**Araştırma tarihi:** 01.08.2026  
+**Kapsam:** `tr-private-4a`, özel sektör 4/a, 2026, 30 gün, teşvik ve asgari ücret desteği uygulanmayan standart hesap.
+
+Bu dosya ve [`internal/engine/testdata/benchmarks_2026.json`](internal/engine/testdata/benchmarks_2026.json) internette yayımlanan 2026 hesap örneklerinin sabitlenmiş test kopyasıdır. Testler çalışma sırasında internete bağlanmaz; kaynak sitelerin daha sonra değişmesi test sonucunu değiştirmez.
+
+## Test metodolojisi
+
+- Resmî GİB, SGK ve ÇSGB kaynakları parametre ve kesin doğrulama kaynağıdır.
+- Bağımsız maaş hesaplayıcıları karşılaştırma gözlemidir; kaynakta görülen sonuçlar kalem kalem fixture’a eklenmiştir.
+- Motor kuruş bazlı integer para ve `half_up` yuvarlama kullanır. `expected` alanları motorun deterministik sonucunu tam eşitlikle doğrular.
+- Bazı siteler ara değerleri kuruşun altında taşıyıp yalnızca son aşamada yuvarlıyor. Bu nedenle bağımsız gözlemlerde açıkça `max_difference_kurus: 1` kullanılır; daha büyük fark testte başarısızdır.
+- Hesaplayıcı güncel görünse bile resmi SGK tavanı, 2026 vergi tarifesi veya asgari ücretle çelişen sonuçlar doğrulama kaynağı olarak kullanılmaz.
+
+## Resmî kaynak kontrolü
+
+| Kaynak | Kontrol edilen değerler |
+|---|---|
+| [GİB – 2026 asgari ücretten yapılan kesintiler](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Fyardim-kaynaklar%2Fyararli-bilgiler%2FAsgariUcrettenYapilanKesintiler.pdf) | Brüt 33.030,00 TL; çalışan SGK 4.624,20 TL; işsizlik 330,30 TL; net 28.075,50 TL |
+| [ÇSGB – 2026 asgari ücret ve işveren maliyeti](https://www.csgb.gov.tr/Media/gm2fekds/asgari-%C3%BCcret-2026.pdf) | Teşviksiz/indirimsiz işveren toplam maliyeti 40.874,63 TL |
+| [SGK – 2026 prime esas kazanç sınırları](https://www.sgk.gov.tr/Content/Post/2e0c9e1a-2cfe-4456-af10-49d3de0c58ba/Prime-Esas-Kazanc-Miktarlari-2026-01-14-10-35-39) | Aylık alt sınır 33.030,00 TL; aylık üst sınır 297.270,00 TL |
+| [SGK – 2026 işveren prim oranları](https://www.sgk.gov.tr/Content/Post/c7812ea8-5087-413f-aeb5-d3c1d153e11a/Isveren-Prim-Oranlari-2026-01-13-04-52-38) | Çalışan SGK %14, çalışan işsizlik %1; işveren toplamı teşviksiz %23,75 |
+| [GİB – 2026 ücret gelir vergisi tarifesi](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Fyardim-kaynaklar%2Fyararli-bilgiler%2Fgelir-vergisi-tarifeleri%2Fgelir-vergisi-tarifesi-2026.pdf) | Ücret tarifesi eşikleri ve %15/%20/%27/%35/%40 oranları |
+
+## Tek dönem karşılaştırmaları
+
+Aşağıdaki motor sonuçları, `prior_state` kümülatif matrahları sıfır olan ocak ayı içindir.
+
+| Brüt | Motor net | Dış gözlem | Fark | Karşılaştırma kaynakları |
+|---:|---:|---:|---:|---|
+| 33.030,00 | 28.075,50 | 28.075,50 | 0,00 | GİB |
+| 40.000,00 | 33.058,43 | 33.058,42 | 0,01 | [Bilgimetre](https://bilgimetre.com/hesaplayiciler/maas-hesaplama/) |
+| 50.000,00 | 40.207,53 | 40.207,52–40.207,53 | 0,00–0,01 | [Kaya Karataş](https://www.kayakaratas.com.tr/araclar/maas-hesaplama), [MCT Hukuk](https://mcthukuk.com/tr/hesaplamalar/brutten-nete-cevirme-araci), [Haklarım Ne](https://www.haklarimne.com/brut-maas-hesaplama) |
+| 75.000,00 | 58.080,28 | 58.080,27 | 0,01 | [Kaya Karataş](https://www.kayakaratas.com.tr/araclar/maas-hesaplama), [Bilgimetre](https://bilgimetre.com/hesaplayiciler/maas-hesaplama/) |
+| 100.000,00 | 75.953,03 | 75.953,02 | 0,01 | [Kaya Karataş](https://www.kayakaratas.com.tr/araclar/maas-hesaplama), [Bilgimetre](https://bilgimetre.com/hesaplayiciler/maas-hesaplama/) |
+| 300.000,00 | 216.012,63 | 216.012,62 | 0,01 | [Omnvert](https://omnvert.com/tr/hesaplama/net-maas-hesaplama) |
+
+50.000 TL vakasının motor kalemleri:
+
+| Kalem | Motor sonucu |
+|---|---:|
+| Brüt ücret | 50.000,00 |
+| SGK matrahı | 50.000,00 |
+| Çalışan SGK | 7.000,00 |
+| Çalışan işsizlik | 500,00 |
+| Gelir vergisi matrahı | 42.500,00 |
+| İstisna öncesi gelir vergisi | 6.375,00 |
+| Asgari ücret gelir vergisi istisnası | 4.211,33 |
+| Ödenecek gelir vergisi | 2.163,67 |
+| Damga vergisi matrahı | 16.970,00 |
+| Ödenecek damga vergisi | 128,80 |
+| Net ücret | 40.207,53 |
+| İşveren toplam maliyeti | 61.875,00 |
+
+MCT Hukuk ve Haklarım Ne gibi siteler bu kalemlerin çoğunu aynı değerlerle yayımlıyor. Kaya Karataş, Bilgimetre ve Omnvert bazı vergi/net kalemlerinde 0,01 TL farklı sonuç veriyor. Bu, testlerde kabul edilen tek fark türüdür.
+
+300.000 TL vakasında özellikle şu kontrol yapılır: brüt ücret 300.000 TL olmasına rağmen SGK matrahı resmi aylık tavan olan 297.270 TL’de kalır. [Omnvert’in SGK tavanı görünümü](https://omnvert.com/tr/hesaplama/net-maas-hesaplama) çalışan SGK’sını 41.617,80 TL ve çalışan işsizlik primini 2.972,70 TL göstererek bu davranışı doğrular. Kaynağın 250,70 TL olarak gösterdiği damga vergisi istisnası vergi tutarıdır; motorun `bases.stamp_tax_exempt` alanı ise istisna edilen brüt matrahı (33.030,00 TL) temsil eder.
+
+## 50.000 TL için 12 aylık kümülatif seri
+
+Bu seri, yalnızca tek aylık net ücreti değil, kümülatif gelir vergisi ve asgari ücret istisnasının yıl içinde nasıl değiştiğini kontrol eder. Temmuzda asgari ücret istisnasının 4.537,75 TL’ye, ağustostan itibaren 5.615,10 TL’ye çıkması ayrı bir asgari ücret istisnası kümülatif matrahı tutulmasının kritik olduğunu gösterir.
+
+| Ay | İstisna öncesi GV | Asgari ücret GV istisnası | Ödenecek GV | Motor net |
+|---|---:|---:|---:|---:|
+| Ocak | 6.375,00 | 4.211,33 | 2.163,67 | 40.207,53 |
+| Şubat | 6.375,00 | 4.211,32 | 2.163,68 | 40.207,52 |
+| Mart | 6.375,00 | 4.211,33 | 2.163,67 | 40.207,53 |
+| Nisan | 6.375,00 | 4.211,32 | 2.163,68 | 40.207,52 |
+| Mayıs | 7.500,00 | 4.211,33 | 3.288,67 | 39.082,53 |
+| Haziran | 8.500,00 | 4.211,32 | 4.288,68 | 38.082,52 |
+| Temmuz | 8.500,00 | 4.537,75 | 3.962,25 | 38.408,95 |
+| Ağustos | 8.500,00 | 5.615,10 | 2.884,90 | 39.486,30 |
+| Eylül | 8.500,00 | 5.615,10 | 2.884,90 | 39.486,30 |
+| Ekim | 10.250,00 | 5.615,10 | 4.634,90 | 37.736,30 |
+| Kasım | 11.475,00 | 5.615,10 | 5.859,90 | 36.511,30 |
+| Aralık | 11.475,00 | 5.615,10 | 5.859,90 | 36.511,30 |
+
+Seri; [FinansalHayatım](https://finansalhayatim.com/araclar/maas-hesaplama), [Omnvert](https://omnvert.com/tr/hesaplama/net-maas-hesaplama), [Koray Öner](https://korayoner.github.io/maas-hesaplama/) ve [Vergi.net](https://vergi.net/hesaplamalar/maas) sonuçlarıyla en fazla 1 kuruş toleransla karşılaştırılır.
+
+## Teste alınmayan kaynaklar
+
+Bazı sayfalar arama sonuçlarında görünse de güncel 2026 parametreleriyle çeliştiği için oracle olarak kullanılmadı:
+
+- HesaplaHemen sayfası 2026 başlığı altında 2025 brüt/net asgari ücret değerlerini gösteriyor.
+- Hesaplayım sayfası eski vergi dilimleri ve AGİ yaklaşımını kullanıyor.
+- Bordrola sayfasında 2026 için eski SGK tavanı ve oranlar görülüyor.
+- Bazı basit brütten-nete tabloları 300.000 TL’de SGK tavanını uygulamayıp çalışan primini brütün %15’i kabul ediyor.
+
+Bu kaynaklar yanlış oldukları için değil, mevcut 2026 config’iyle aynı kural setini temsil etmedikleri için test dışıdır. Yeni bir config sürümü hazırlanırken kaynaklar yeniden kontrol edilip fixture’lar ayrıca sürümlenmelidir.
+
+## Testi çalıştırma
+
+```bash
+go test ./...
+go vet ./...
+```
+
+Testler internet erişimine ihtiyaç duymaz. Yeni yıl veya yeni mevzuat config’i geldiğinde web araştırması yeniden yapılmalı, yeni fixture dosyası oluşturulmalı ve eski 2026 fixture’ı geriye dönük referans olarak korunmalıdır.

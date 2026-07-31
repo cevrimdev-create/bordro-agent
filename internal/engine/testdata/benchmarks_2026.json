@@ -1,0 +1,681 @@
+{
+  "schema_version": "1",
+  "retrieved_at": "2026-08-01",
+  "methodology": "Resmi GİB/SGK/ÇSGB kaynakları temel doğrulama kaynağıdır. Bağımsız hesaplayıcılar karşılaştırma gözlemidir; kuruş farkı için gözlem bazında açık tolerans kullanılır.",
+  "cases": [
+    {
+      "id": "minimum-wage-2026-jan",
+      "description": "2026 aylık brüt asgari ücret: çalışan kesintileri, vergi istisnaları ve indirimsiz işveren maliyeti.",
+      "input": {
+        "profile_id": "tr-private-4a",
+        "rule_set_version": "tr-2026.01",
+        "period": "2026-01",
+        "payment_date": "2026-01-31",
+        "company": { "sector": "other" },
+        "employee": {
+          "opaque_id": "benchmark-minimum-wage",
+          "insurance_profile": "4a",
+          "days": 30,
+          "hours": 225
+        },
+        "earnings": [
+          { "code": "base_salary", "amount": "33030.00", "quantity": 1 }
+        ],
+        "prior_state": {
+          "year": 2026,
+          "as_of_period": "",
+          "cumulative_income_tax_base_before_period": "0.00",
+          "cumulative_minimum_wage_tax_base_before_period": "0.00"
+        }
+      },
+      "expected": {
+        "gross_total": "33030.00",
+        "bases.sgk_raw": "33030.00",
+        "bases.sgk": "33030.00",
+        "bases.employee_social_contributions": "4954.50",
+        "bases.income_tax_gross": "33030.00",
+        "bases.income_tax_base": "28075.50",
+        "bases.income_tax_before_exemption": "4211.33",
+        "bases.income_tax_exemption": "4211.33",
+        "bases.income_tax": "0.00",
+        "bases.stamp_tax_gross": "33030.00",
+        "bases.stamp_tax_exempt": "33030.00",
+        "bases.stamp_tax_base": "0.00",
+        "bases.stamp_tax": "0.00",
+        "employee_deductions.employee_sgk": "4624.20",
+        "employee_deductions.employee_unemployment": "330.30",
+        "employee_deductions.income_tax": "0.00",
+        "employee_deductions.stamp_tax": "0.00",
+        "employer_costs.employer_long_term": "3963.60",
+        "employer_costs.employer_health": "2477.25",
+        "employer_costs.employer_short_term": "743.18",
+        "employer_costs.employer_unemployment": "660.60",
+        "employer_costs.total_employer_cost": "40874.63",
+        "net_pay": "28075.50",
+        "next_state.cumulative_income_tax_base_before_period": "28075.50",
+        "next_state.cumulative_minimum_wage_tax_base_before_period": "28075.50"
+      },
+      "observations": [
+        {
+          "source": "GİB - Asgari Ücretten Yapılan Kesintiler 2026",
+          "url": "https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Fyardim-kaynaklar%2Fyararli-bilgiler%2FAsgariUcrettenYapilanKesintiler.pdf",
+          "max_difference_kurus": 0,
+          "fields": {
+            "employee_deductions.employee_sgk": "4624.20",
+            "employee_deductions.employee_unemployment": "330.30",
+            "bases.income_tax": "0.00",
+            "bases.stamp_tax": "0.00",
+            "net_pay": "28075.50"
+          }
+        },
+        {
+          "source": "ÇSGB - 2026 Asgari Ücret ve İşveren Maliyeti",
+          "url": "https://www.csgb.gov.tr/Media/gm2fekds/asgari-%C3%BCcret-2026.pdf",
+          "max_difference_kurus": 0,
+          "fields": {
+            "employer_costs.total_employer_cost": "40874.63"
+          }
+        }
+      ]
+    },
+    {
+      "id": "gross-40000-jan",
+      "description": "Asgari ücretin üzerinde, ilk vergi diliminde 40.000 TL brüt ücret.",
+      "input": {
+        "profile_id": "tr-private-4a",
+        "rule_set_version": "tr-2026.01",
+        "period": "2026-01",
+        "payment_date": "2026-01-31",
+        "company": { "sector": "other" },
+        "employee": {
+          "opaque_id": "benchmark-gross-40000",
+          "insurance_profile": "4a",
+          "days": 30,
+          "hours": 225
+        },
+        "earnings": [
+          { "code": "base_salary", "amount": "40000.00", "quantity": 1 }
+        ],
+        "prior_state": {
+          "year": 2026,
+          "as_of_period": "",
+          "cumulative_income_tax_base_before_period": "0.00",
+          "cumulative_minimum_wage_tax_base_before_period": "0.00"
+        }
+      },
+      "expected": {
+        "gross_total": "40000.00",
+        "bases.sgk_raw": "40000.00",
+        "bases.sgk": "40000.00",
+        "bases.employee_social_contributions": "6000.00",
+        "bases.income_tax_gross": "40000.00",
+        "bases.income_tax_base": "34000.00",
+        "bases.income_tax_before_exemption": "5100.00",
+        "bases.income_tax_exemption": "4211.33",
+        "bases.income_tax": "888.67",
+        "bases.stamp_tax_gross": "40000.00",
+        "bases.stamp_tax_exempt": "33030.00",
+        "bases.stamp_tax_base": "6970.00",
+        "bases.stamp_tax": "52.90",
+        "employee_deductions.employee_sgk": "5600.00",
+        "employee_deductions.employee_unemployment": "400.00",
+        "employee_deductions.income_tax": "888.67",
+        "employee_deductions.stamp_tax": "52.90",
+        "employer_costs.employer_long_term": "4800.00",
+        "employer_costs.employer_health": "3000.00",
+        "employer_costs.employer_short_term": "900.00",
+        "employer_costs.employer_unemployment": "800.00",
+        "employer_costs.total_employer_cost": "49500.00",
+        "net_pay": "33058.43",
+        "next_state.cumulative_income_tax_base_before_period": "34000.00",
+        "next_state.cumulative_minimum_wage_tax_base_before_period": "28075.50"
+      },
+      "observations": [
+        {
+          "source": "Bilgimetre - Maaş Hesaplama",
+          "url": "https://bilgimetre.com/hesaplayiciler/maas-hesaplama/",
+          "notes": "Net ücret bir kuruş farklı raporlanıyor; işveren toplamı aynı.",
+          "max_difference_kurus": 1,
+          "fields": {
+            "net_pay": "33058.42",
+            "employer_costs.total_employer_cost": "49500.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "gross-50000-jan",
+      "description": "50.000 TL brüt ücret için farklı hesaplayıcılardaki kalem karşılaştırması.",
+      "input": {
+        "profile_id": "tr-private-4a",
+        "rule_set_version": "tr-2026.01",
+        "period": "2026-01",
+        "payment_date": "2026-01-31",
+        "company": { "sector": "other" },
+        "employee": {
+          "opaque_id": "benchmark-gross-50000",
+          "insurance_profile": "4a",
+          "days": 30,
+          "hours": 225
+        },
+        "earnings": [
+          { "code": "base_salary", "amount": "50000.00", "quantity": 1 }
+        ],
+        "prior_state": {
+          "year": 2026,
+          "as_of_period": "",
+          "cumulative_income_tax_base_before_period": "0.00",
+          "cumulative_minimum_wage_tax_base_before_period": "0.00"
+        }
+      },
+      "expected": {
+        "gross_total": "50000.00",
+        "bases.sgk_raw": "50000.00",
+        "bases.sgk": "50000.00",
+        "bases.employee_social_contributions": "7500.00",
+        "bases.income_tax_gross": "50000.00",
+        "bases.income_tax_base": "42500.00",
+        "bases.income_tax_before_exemption": "6375.00",
+        "bases.income_tax_exemption": "4211.33",
+        "bases.income_tax": "2163.67",
+        "bases.stamp_tax_gross": "50000.00",
+        "bases.stamp_tax_exempt": "33030.00",
+        "bases.stamp_tax_base": "16970.00",
+        "bases.stamp_tax": "128.80",
+        "employee_deductions.employee_sgk": "7000.00",
+        "employee_deductions.employee_unemployment": "500.00",
+        "employee_deductions.income_tax": "2163.67",
+        "employee_deductions.stamp_tax": "128.80",
+        "employer_costs.employer_long_term": "6000.00",
+        "employer_costs.employer_health": "3750.00",
+        "employer_costs.employer_short_term": "1125.00",
+        "employer_costs.employer_unemployment": "1000.00",
+        "employer_costs.total_employer_cost": "61875.00",
+        "net_pay": "40207.53",
+        "next_state.cumulative_income_tax_base_before_period": "42500.00",
+        "next_state.cumulative_minimum_wage_tax_base_before_period": "28075.50"
+      },
+      "observations": [
+        {
+          "source": "Kaya Karataş SMMM - Maaş Hesaplama",
+          "url": "https://www.kayakaratas.com.tr/araclar/maas-hesaplama",
+          "notes": "Gelir vergisi/net ücret bir kuruş farklı; SGK tavanı sayfadaki güncel resmi tavanla uyumlu kabul edilmemeli, tavan vakası ayrıca SGK/Omnvert ile kontrol edilir.",
+          "max_difference_kurus": 1,
+          "fields": {
+            "employee_deductions.employee_sgk": "7000.00",
+            "employee_deductions.employee_unemployment": "500.00",
+            "bases.income_tax": "2163.68",
+            "bases.stamp_tax": "128.80",
+            "net_pay": "40207.52",
+            "employer_costs.total_employer_cost": "61875.00"
+          }
+        },
+        {
+          "source": "MCT Hukuk - Brütten Nete Çevirme",
+          "url": "https://mcthukuk.com/tr/hesaplamalar/brutten-nete-cevirme-araci",
+          "notes": "Kaynak, damga vergisi istisnasını vergi tutarı olarak 250,70 TL gösteriyor; motorun bases.stamp_tax_exempt alanı ise istisna edilen brüt matrahı gösterir. Bu nedenle damga vergisi matrahı ve ödenecek vergi karşılaştırıldı.",
+          "max_difference_kurus": 0,
+          "fields": {
+            "employee_deductions.employee_sgk": "7000.00",
+            "employee_deductions.employee_unemployment": "500.00",
+            "bases.income_tax_base": "42500.00",
+            "bases.income_tax_before_exemption": "6375.00",
+            "bases.income_tax_exemption": "4211.33",
+            "bases.income_tax": "2163.67",
+            "bases.stamp_tax_base": "16970.00",
+            "bases.stamp_tax": "128.80",
+            "net_pay": "40207.53"
+          }
+        },
+        {
+          "source": "Haklarım Ne - Brüt Maaş Hesaplama",
+          "url": "https://www.haklarimne.com/brut-maas-hesaplama",
+          "max_difference_kurus": 0,
+          "fields": {
+            "employee_deductions.employee_sgk": "7000.00",
+            "employee_deductions.employee_unemployment": "500.00",
+            "bases.income_tax_base": "42500.00",
+            "bases.income_tax": "2163.67",
+            "bases.stamp_tax": "128.80",
+            "net_pay": "40207.53"
+          }
+        }
+      ]
+    },
+    {
+      "id": "gross-75000-jan",
+      "description": "75.000 TL brüt ücret için ilk iki vergi dilimine geçiş öncesi kalem karşılaştırması.",
+      "input": {
+        "profile_id": "tr-private-4a",
+        "rule_set_version": "tr-2026.01",
+        "period": "2026-01",
+        "payment_date": "2026-01-31",
+        "company": { "sector": "other" },
+        "employee": {
+          "opaque_id": "benchmark-gross-75000",
+          "insurance_profile": "4a",
+          "days": 30,
+          "hours": 225
+        },
+        "earnings": [
+          { "code": "base_salary", "amount": "75000.00", "quantity": 1 }
+        ],
+        "prior_state": {
+          "year": 2026,
+          "as_of_period": "",
+          "cumulative_income_tax_base_before_period": "0.00",
+          "cumulative_minimum_wage_tax_base_before_period": "0.00"
+        }
+      },
+      "expected": {
+        "gross_total": "75000.00",
+        "bases.sgk_raw": "75000.00",
+        "bases.sgk": "75000.00",
+        "bases.employee_social_contributions": "11250.00",
+        "bases.income_tax_gross": "75000.00",
+        "bases.income_tax_base": "63750.00",
+        "bases.income_tax_before_exemption": "9562.50",
+        "bases.income_tax_exemption": "4211.33",
+        "bases.income_tax": "5351.17",
+        "bases.stamp_tax_gross": "75000.00",
+        "bases.stamp_tax_exempt": "33030.00",
+        "bases.stamp_tax_base": "41970.00",
+        "bases.stamp_tax": "318.55",
+        "employee_deductions.employee_sgk": "10500.00",
+        "employee_deductions.employee_unemployment": "750.00",
+        "employee_deductions.income_tax": "5351.17",
+        "employee_deductions.stamp_tax": "318.55",
+        "employer_costs.employer_long_term": "9000.00",
+        "employer_costs.employer_health": "5625.00",
+        "employer_costs.employer_short_term": "1687.50",
+        "employer_costs.employer_unemployment": "1500.00",
+        "employer_costs.total_employer_cost": "92812.50",
+        "net_pay": "58080.28",
+        "next_state.cumulative_income_tax_base_before_period": "63750.00",
+        "next_state.cumulative_minimum_wage_tax_base_before_period": "28075.50"
+      },
+      "observations": [
+        {
+          "source": "Kaya Karataş SMMM - Maaş Hesaplama",
+          "url": "https://www.kayakaratas.com.tr/araclar/maas-hesaplama",
+          "max_difference_kurus": 1,
+          "fields": {
+            "employee_deductions.employee_sgk": "10500.00",
+            "employee_deductions.employee_unemployment": "750.00",
+            "bases.income_tax": "5351.18",
+            "bases.stamp_tax": "318.55",
+            "net_pay": "58080.27",
+            "employer_costs.total_employer_cost": "92812.50"
+          }
+        },
+        {
+          "source": "Bilgimetre - Maaş Hesaplama",
+          "url": "https://bilgimetre.com/hesaplayiciler/maas-hesaplama/",
+          "max_difference_kurus": 1,
+          "fields": {
+            "net_pay": "58080.27",
+            "employer_costs.total_employer_cost": "92812.50"
+          }
+        }
+      ]
+    },
+    {
+      "id": "gross-100000-jan",
+      "description": "100.000 TL brüt ücret için gelir vergisi ve damga vergisi kalem karşılaştırması.",
+      "input": {
+        "profile_id": "tr-private-4a",
+        "rule_set_version": "tr-2026.01",
+        "period": "2026-01",
+        "payment_date": "2026-01-31",
+        "company": { "sector": "other" },
+        "employee": {
+          "opaque_id": "benchmark-gross-100000",
+          "insurance_profile": "4a",
+          "days": 30,
+          "hours": 225
+        },
+        "earnings": [
+          { "code": "base_salary", "amount": "100000.00", "quantity": 1 }
+        ],
+        "prior_state": {
+          "year": 2026,
+          "as_of_period": "",
+          "cumulative_income_tax_base_before_period": "0.00",
+          "cumulative_minimum_wage_tax_base_before_period": "0.00"
+        }
+      },
+      "expected": {
+        "gross_total": "100000.00",
+        "bases.sgk_raw": "100000.00",
+        "bases.sgk": "100000.00",
+        "bases.employee_social_contributions": "15000.00",
+        "bases.income_tax_gross": "100000.00",
+        "bases.income_tax_base": "85000.00",
+        "bases.income_tax_before_exemption": "12750.00",
+        "bases.income_tax_exemption": "4211.33",
+        "bases.income_tax": "8538.67",
+        "bases.stamp_tax_gross": "100000.00",
+        "bases.stamp_tax_exempt": "33030.00",
+        "bases.stamp_tax_base": "66970.00",
+        "bases.stamp_tax": "508.30",
+        "employee_deductions.employee_sgk": "14000.00",
+        "employee_deductions.employee_unemployment": "1000.00",
+        "employee_deductions.income_tax": "8538.67",
+        "employee_deductions.stamp_tax": "508.30",
+        "employer_costs.employer_long_term": "12000.00",
+        "employer_costs.employer_health": "7500.00",
+        "employer_costs.employer_short_term": "2250.00",
+        "employer_costs.employer_unemployment": "2000.00",
+        "employer_costs.total_employer_cost": "123750.00",
+        "net_pay": "75953.03",
+        "next_state.cumulative_income_tax_base_before_period": "85000.00",
+        "next_state.cumulative_minimum_wage_tax_base_before_period": "28075.50"
+      },
+      "observations": [
+        {
+          "source": "Kaya Karataş SMMM - Maaş Hesaplama",
+          "url": "https://www.kayakaratas.com.tr/araclar/maas-hesaplama",
+          "max_difference_kurus": 1,
+          "fields": {
+            "employee_deductions.employee_sgk": "14000.00",
+            "employee_deductions.employee_unemployment": "1000.00",
+            "bases.income_tax": "8538.68",
+            "bases.stamp_tax": "508.30",
+            "net_pay": "75953.02",
+            "employer_costs.total_employer_cost": "123750.00"
+          }
+        },
+        {
+          "source": "Bilgimetre - Maaş Hesaplama",
+          "url": "https://bilgimetre.com/hesaplayiciler/maas-hesaplama/",
+          "max_difference_kurus": 1,
+          "fields": {
+            "net_pay": "75953.02",
+            "employer_costs.total_employer_cost": "123750.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "gross-300000-sgk-cap",
+      "description": "SGK aylık üst sınırının uygulandığı 300.000 TL brüt ücret.",
+      "input": {
+        "profile_id": "tr-private-4a",
+        "rule_set_version": "tr-2026.01",
+        "period": "2026-01",
+        "payment_date": "2026-01-31",
+        "company": { "sector": "other" },
+        "employee": {
+          "opaque_id": "benchmark-sgk-cap",
+          "insurance_profile": "4a",
+          "days": 30,
+          "hours": 225
+        },
+        "earnings": [
+          { "code": "base_salary", "amount": "300000.00", "quantity": 1 }
+        ],
+        "prior_state": {
+          "year": 2026,
+          "as_of_period": "",
+          "cumulative_income_tax_base_before_period": "0.00",
+          "cumulative_minimum_wage_tax_base_before_period": "0.00"
+        }
+      },
+      "expected": {
+        "gross_total": "300000.00",
+        "bases.sgk_raw": "300000.00",
+        "bases.sgk": "297270.00",
+        "bases.employee_social_contributions": "44590.50",
+        "bases.income_tax_gross": "300000.00",
+        "bases.income_tax_base": "255409.50",
+        "bases.income_tax_before_exemption": "41581.90",
+        "bases.income_tax_exemption": "4211.33",
+        "bases.income_tax": "37370.57",
+        "bases.stamp_tax_gross": "300000.00",
+        "bases.stamp_tax_exempt": "33030.00",
+        "bases.stamp_tax_base": "266970.00",
+        "bases.stamp_tax": "2026.30",
+        "employee_deductions.employee_sgk": "41617.80",
+        "employee_deductions.employee_unemployment": "2972.70",
+        "employee_deductions.income_tax": "37370.57",
+        "employee_deductions.stamp_tax": "2026.30",
+        "employer_costs.employer_long_term": "35672.40",
+        "employer_costs.employer_health": "22295.25",
+        "employer_costs.employer_short_term": "6688.58",
+        "employer_costs.employer_unemployment": "5945.40",
+        "employer_costs.total_employer_cost": "370601.63",
+        "net_pay": "216012.63",
+        "next_state.cumulative_income_tax_base_before_period": "255409.50",
+        "next_state.cumulative_minimum_wage_tax_base_before_period": "28075.50"
+      },
+      "observations": [
+        {
+          "source": "Omnvert - Net Maaş Hesaplama / SGK Tavanı",
+          "url": "https://omnvert.com/tr/hesaplama/net-maas-hesaplama",
+          "notes": "SGK tavanı ve çalışan kesintileri güncel tavanla uyumlu; gelir vergisi/net ücret yuvarlaması bir kuruş farklı.",
+          "max_difference_kurus": 1,
+          "fields": {
+            "bases.sgk": "297270.00",
+            "employee_deductions.employee_sgk": "41617.80",
+            "employee_deductions.employee_unemployment": "2972.70",
+            "bases.income_tax_base": "255409.50",
+            "bases.income_tax_before_exemption": "41581.90",
+            "bases.income_tax_exemption": "4211.33",
+            "bases.income_tax": "37370.58",
+            "bases.stamp_tax": "2026.30",
+            "net_pay": "216012.62"
+          }
+        }
+      ]
+    }
+  ],
+  "sequences": [
+    {
+      "id": "gross-50000-full-year-2026",
+      "description": "50.000 TL brüt ücretin 12 aylık kümülatif gelir vergisi ve asgari ücret istisnası davranışı.",
+      "input_template": {
+        "profile_id": "tr-private-4a",
+        "rule_set_version": "tr-2026.01",
+        "company": { "sector": "other" },
+        "employee": {
+          "opaque_id": "benchmark-gross-50000-full-year",
+          "insurance_profile": "4a",
+          "days": 30,
+          "hours": 225
+        },
+        "earnings": [
+          { "code": "base_salary", "amount": "50000.00", "quantity": 1 }
+        ],
+        "prior_state": {
+          "year": 2026,
+          "as_of_period": "",
+          "cumulative_income_tax_base_before_period": "0.00",
+          "cumulative_minimum_wage_tax_base_before_period": "0.00"
+        }
+      },
+      "steps": [
+        {
+          "period": "2026-01",
+          "payment_date": "2026-01-31",
+          "expected": {
+            "bases.income_tax_before_exemption": "6375.00",
+            "bases.income_tax_exemption": "4211.33",
+            "bases.income_tax": "2163.67",
+            "net_pay": "40207.53",
+            "next_state.cumulative_income_tax_base_before_period": "42500.00",
+            "next_state.cumulative_minimum_wage_tax_base_before_period": "28075.50"
+          }
+        },
+        {
+          "period": "2026-02",
+          "payment_date": "2026-02-28",
+          "expected": {
+            "bases.income_tax_before_exemption": "6375.00",
+            "bases.income_tax_exemption": "4211.32",
+            "bases.income_tax": "2163.68",
+            "net_pay": "40207.52",
+            "next_state.cumulative_income_tax_base_before_period": "85000.00",
+            "next_state.cumulative_minimum_wage_tax_base_before_period": "56151.00"
+          }
+        },
+        {
+          "period": "2026-03",
+          "payment_date": "2026-03-31",
+          "expected": {
+            "bases.income_tax_before_exemption": "6375.00",
+            "bases.income_tax_exemption": "4211.33",
+            "bases.income_tax": "2163.67",
+            "net_pay": "40207.53",
+            "next_state.cumulative_income_tax_base_before_period": "127500.00",
+            "next_state.cumulative_minimum_wage_tax_base_before_period": "84226.50"
+          }
+        },
+        {
+          "period": "2026-04",
+          "payment_date": "2026-04-30",
+          "expected": {
+            "bases.income_tax_before_exemption": "6375.00",
+            "bases.income_tax_exemption": "4211.32",
+            "bases.income_tax": "2163.68",
+            "net_pay": "40207.52",
+            "next_state.cumulative_income_tax_base_before_period": "170000.00",
+            "next_state.cumulative_minimum_wage_tax_base_before_period": "112302.00"
+          }
+        },
+        {
+          "period": "2026-05",
+          "payment_date": "2026-05-31",
+          "expected": {
+            "bases.income_tax_before_exemption": "7500.00",
+            "bases.income_tax_exemption": "4211.33",
+            "bases.income_tax": "3288.67",
+            "net_pay": "39082.53",
+            "next_state.cumulative_income_tax_base_before_period": "212500.00",
+            "next_state.cumulative_minimum_wage_tax_base_before_period": "140377.50"
+          }
+        },
+        {
+          "period": "2026-06",
+          "payment_date": "2026-06-30",
+          "expected": {
+            "bases.income_tax_before_exemption": "8500.00",
+            "bases.income_tax_exemption": "4211.32",
+            "bases.income_tax": "4288.68",
+            "net_pay": "38082.52",
+            "next_state.cumulative_income_tax_base_before_period": "255000.00",
+            "next_state.cumulative_minimum_wage_tax_base_before_period": "168453.00"
+          }
+        },
+        {
+          "period": "2026-07",
+          "payment_date": "2026-07-31",
+          "expected": {
+            "bases.income_tax_before_exemption": "8500.00",
+            "bases.income_tax_exemption": "4537.75",
+            "bases.income_tax": "3962.25",
+            "net_pay": "38408.95",
+            "next_state.cumulative_income_tax_base_before_period": "297500.00",
+            "next_state.cumulative_minimum_wage_tax_base_before_period": "196528.50"
+          }
+        },
+        {
+          "period": "2026-08",
+          "payment_date": "2026-08-31",
+          "expected": {
+            "bases.income_tax_before_exemption": "8500.00",
+            "bases.income_tax_exemption": "5615.10",
+            "bases.income_tax": "2884.90",
+            "net_pay": "39486.30",
+            "next_state.cumulative_income_tax_base_before_period": "340000.00",
+            "next_state.cumulative_minimum_wage_tax_base_before_period": "224604.00"
+          }
+        },
+        {
+          "period": "2026-09",
+          "payment_date": "2026-09-30",
+          "expected": {
+            "bases.income_tax_before_exemption": "8500.00",
+            "bases.income_tax_exemption": "5615.10",
+            "bases.income_tax": "2884.90",
+            "net_pay": "39486.30",
+            "next_state.cumulative_income_tax_base_before_period": "382500.00",
+            "next_state.cumulative_minimum_wage_tax_base_before_period": "252679.50"
+          }
+        },
+        {
+          "period": "2026-10",
+          "payment_date": "2026-10-31",
+          "expected": {
+            "bases.income_tax_before_exemption": "10250.00",
+            "bases.income_tax_exemption": "5615.10",
+            "bases.income_tax": "4634.90",
+            "net_pay": "37736.30",
+            "next_state.cumulative_income_tax_base_before_period": "425000.00",
+            "next_state.cumulative_minimum_wage_tax_base_before_period": "280755.00"
+          }
+        },
+        {
+          "period": "2026-11",
+          "payment_date": "2026-11-30",
+          "expected": {
+            "bases.income_tax_before_exemption": "11475.00",
+            "bases.income_tax_exemption": "5615.10",
+            "bases.income_tax": "5859.90",
+            "net_pay": "36511.30",
+            "next_state.cumulative_income_tax_base_before_period": "467500.00",
+            "next_state.cumulative_minimum_wage_tax_base_before_period": "308830.50"
+          }
+        },
+        {
+          "period": "2026-12",
+          "payment_date": "2026-12-31",
+          "expected": {
+            "bases.income_tax_before_exemption": "11475.00",
+            "bases.income_tax_exemption": "5615.10",
+            "bases.income_tax": "5859.90",
+            "net_pay": "36511.30",
+            "next_state.cumulative_income_tax_base_before_period": "510000.00",
+            "next_state.cumulative_minimum_wage_tax_base_before_period": "336906.00"
+          }
+        }
+      ],
+      "observations": [
+        {
+          "source": "FinansalHayatım - Maaş Hesaplama",
+          "url": "https://finansalhayatim.com/araclar/maas-hesaplama",
+          "max_difference_kurus": 1,
+          "fields": {
+            "bases.income_tax_before_exemption": ["6375.00", "6375.00", "6375.00", "6375.00", "7500.00", "8500.00", "8500.00", "8500.00", "8500.00", "10250.00", "11475.00", "11475.00"],
+            "bases.income_tax_exemption": ["4211.33", "4211.33", "4211.33", "4211.32", "4211.33", "4211.33", "4537.75", "5615.10", "5615.10", "5615.10", "5615.10", "5615.10"],
+            "net_pay": ["40207.52", "40207.52", "40207.52", "40207.52", "39082.52", "38082.52", "38408.95", "39486.30", "39486.30", "37736.30", "36511.30", "36511.30"]
+          }
+        },
+        {
+          "source": "Omnvert - Net Maaş Hesaplama",
+          "url": "https://omnvert.com/tr/hesaplama/net-maas-hesaplama",
+          "max_difference_kurus": 1,
+          "fields": {
+            "net_pay": ["40207.52", "40207.52", "40207.52", "40207.52", "39082.52", "38082.52", "38408.95", "39486.30", "39486.30", "37736.30", "36511.30", "36511.30"]
+          }
+        },
+        {
+          "source": "Koray Öner - Maaş Hesaplama",
+          "url": "https://korayoner.github.io/maas-hesaplama/",
+          "max_difference_kurus": 1,
+          "fields": {
+            "bases.income_tax": ["2163.68", "2163.68", "2163.67", "2163.68", "3288.67", "4288.67", "3962.25", "2884.90", "2884.90", "4634.90", "5859.90", "5859.90"],
+            "net_pay": ["40207.52", "40207.52", "40207.53", "40207.52", "39082.52", "38082.52", "38408.95", "39486.30", "39486.30", "37736.30", "36511.30", "36511.30"]
+          }
+        },
+        {
+          "source": "Vergi.net - Maaş Hesaplama",
+          "url": "https://vergi.net/hesaplamalar/maas",
+          "max_difference_kurus": 1,
+          "fields": {
+            "net_pay": ["40207.53", "40207.53", "40207.53", "40207.53", "39082.53", "38082.53", "38408.95", "39486.30", "39486.30", "37736.30", "36511.30", "36511.30"]
+          }
+        }
+      ]
+    }
+  ]
+}

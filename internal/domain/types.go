@@ -37,9 +37,10 @@ type Earning struct {
 }
 
 type PriorState struct {
-	Year                                int         `json:"year"`
-	AsOfPeriod                          string      `json:"as_of_period"`
-	CumulativeIncomeTaxBaseBeforePeriod money.Money `json:"cumulative_income_tax_base_before_period"`
+	Year                                     int         `json:"year"`
+	AsOfPeriod                               string      `json:"as_of_period"`
+	CumulativeIncomeTaxBaseBeforePeriod      money.Money `json:"cumulative_income_tax_base_before_period"`
+	CumulativeMinimumWageTaxBaseBeforePeriod money.Money `json:"cumulative_minimum_wage_tax_base_before_period"`
 }
 
 type CalculationResult struct {

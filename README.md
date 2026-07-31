@@ -9,7 +9,7 @@ Stateless, config-driven Türkiye bordro hesaplama servisi.
 - 2026 ücret gelir vergisi tarifesi ve asgari ücret gelir vergisi istisnası;
 - damga vergisi ve asgari ücret damga vergisi istisnası;
 - prime esas kazanç alt/üst sınırları;
-- dışarıdan alınan kümülatif gelir vergisi durumu (`prior_state`);
+- dışarıdan alınan kümülatif gelir vergisi ve asgari ücret istisnası durumu (`prior_state`);
 - açıklamalı sonuç, uyarılar ve kural izi.
 
 Teşvikler, asgari ücret desteği, icra/nafaka, emekli/SGDP, çoklu işveren, geriye dönük ödeme, PDF ve MUPHB çıktısı bu sürümde uygulanmaz.
@@ -66,7 +66,8 @@ curl -sS http://localhost:8080/v1/calculate \
     "prior_state": {
       "year": 2026,
       "as_of_period": "",
-      "cumulative_income_tax_base_before_period": "0.00"
+      "cumulative_income_tax_base_before_period": "0.00",
+      "cumulative_minimum_wage_tax_base_before_period": "0.00"
     }
   }'
 ```
@@ -75,7 +76,7 @@ curl -sS http://localhost:8080/v1/calculate \
 
 ## Stateless sınırı
 
-Servis config’i bellekte okur; çalışan verisini, istek gövdesini veya `prior_state` değerini kalıcı olarak yazmaz. Kümülatif matrahı saklama ve bir sonraki çağrıda geri gönderme görevi çağıran sisteme aittir.
+Servis config’i bellekte okur; çalışan verisini, istek gövdesini veya `prior_state` değerini kalıcı olarak yazmaz. Kümülatif gelir vergisi matrahını ve asgari ücret istisnası matrahını saklama, sonraki çağrıda `prior_state` olarak geri gönderme görevi çağıran sisteme aittir. `as_of_period` dolu olan sonraki dönem isteklerinde iki kümülatif alan da gönderilmelidir.
 
 Config sürümleri değiştirilemez release artefaktları gibi ele alınmalıdır. Geçmiş bordroyu yeniden üretmek için çağıran sistem kullanılan config sürümünü, input’u ve sonucu kendi tarafında saklamalıdır.
 
@@ -85,3 +86,5 @@ Config sürümleri değiştirilemez release artefaktları gibi ele alınmalıdı
 go test ./...
 go vet ./...
 ```
+
+İnternetten alınan 2026 resmi ve bağımsız hesap örneklerinin kalem bazlı karşılaştırmaları [`BENCHMARKS_2026.md`](BENCHMARKS_2026.md) ve `internal/engine/testdata/benchmarks_2026.json` içindedir. Testler çalışma sırasında dış sitelere bağlanmaz; bağımsız hesaplayıcıların 0,01 TL’ye kadar bilinen yuvarlama farkı yalnızca fixture’da belirtilen gözlemlerde kabul edilir.
