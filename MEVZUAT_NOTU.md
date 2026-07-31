@@ -186,6 +186,8 @@ Kaynak emir/karar numarası gibi kişisel veya hassas bilgiler mümkünse motoru
 
 Kimlik numarası, ad-soyad ve banka bilgisi hesap için zorunlu değilse alınmamalı. Servis çalışanı `opaque_id` ile tanımalı ve çıktıda yalnızca gerekiyorsa geri döndürmeli.
 
+İlk profilin dönem sözleşmesi açıkça şu şekilde yorumlanır: `earnings[].amount` bordro döneminin brüt tutarıdır, `quantity` ile çarpılır ve `employee.days` çağıran sistem tarafından verilmiş kesin SGK gün sayısıdır. Motor aylık sözleşme ücretinden otomatik eksik gün hesabı yapmaz. `employment_start`, `employment_end` ve `hours` alanları ilk sürümde doğrulama/audit bilgisidir; tarih ve puantajdan gün veya brüt tutar türetme ayrı bir kural paketi olmalıdır.
+
 ### 4.3 Çıktı sözleşmesi
 
 Çıktı yalnızca net ücret değil, izlenebilir açıklama da vermeli:

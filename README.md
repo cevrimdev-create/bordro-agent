@@ -72,7 +72,9 @@ curl -sS http://localhost:8080/v1/calculate \
   }'
 ```
 
-`earnings` içinde vergi veya SGK bayrağı gönderilmez. Bu sınıflandırmayı muhasebecinin yönettiği config içindeki `earning_types` belirler. Kullanıcı yalnızca tutar ve miktar gibi dönem verisini gönderir.
+`earnings` içinde vergi veya SGK bayrağı gönderilmez. Bu sınıflandırmayı muhasebecinin yönettiği config içindeki `earning_types` belirler. Kullanıcı yalnızca tutar ve miktar gibi dönem verisini gönderir. `amount`, ilgili bordro dönemi için brüt tutardır; `quantity` ile çarpılır. Örneğin 40.000 TL temel ücret ve iki adet 5.000 TL brüt prim, dönem brütünü 50.000 TL yapar.
+
+İlk profilde `employee.days`, çağıran sistemin hesaplayıp gönderdiği kesin SGK gün sayısıdır. Servis bu sayıyı SGK alt/üst sınırı ve asgari ücret istisnası için kullanır; aylık sözleşme ücretinden otomatik gün hesabı veya işe giriş/çıkış tarihinden otomatik bordro tutarı üretmez. `employment_start`, `employment_end` ve `hours` alanları biçim/tutarlılık kontrolünden geçer; puantajdan gün türetme ayrı bir kapsamdır.
 
 ## Stateless sınırı
 

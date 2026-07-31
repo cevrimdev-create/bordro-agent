@@ -280,15 +280,30 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 	if in.Employee.RetiredOrSGDP {
 		add("unsupported_profile", "employee.retired_or_sgdp", "emekli/SGDP profili ilk sürümde desteklenmiyor")
 	}
+	var employmentStart, employmentEnd time.Time
+	var hasEmploymentStart, hasEmploymentEnd bool
 	for field, value := range map[string]string{
 		"employee.employment_start": in.Employee.EmploymentStart,
 		"employee.employment_end":   in.Employee.EmploymentEnd,
 	} {
 		if value != "" {
-			if _, err := time.Parse("2006-01-02", value); err != nil {
+			parsed, err := time.Parse("2006-01-02", value)
+			if err != nil {
 				add("invalid_date", field, "tarih YYYY-MM-DD olmalıdır")
+				continue
+			}
+			switch field {
+			case "employee.employment_start":
+				employmentStart = parsed
+				hasEmploymentStart = true
+			case "employee.employment_end":
+				employmentEnd = parsed
+				hasEmploymentEnd = true
 			}
 		}
+	}
+	if hasEmploymentStart && hasEmploymentEnd && employmentEnd.Before(employmentStart) {
+		add("invalid_date_range", "employee.employment_end", "employment_end employment_start tarihinden önce olamaz")
 	}
 
 	if len(in.Earnings) == 0 {
