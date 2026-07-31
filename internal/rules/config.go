@@ -23,6 +23,7 @@ type Config struct {
 	Parameters        Parameters         `json:"parameters"`
 	RuleRefs          RuleRefs           `json:"rule_refs"`
 	EarningTypes      []EarningType      `json:"earning_types"`
+	Incentives        []IncentiveRule    `json:"incentives"`
 	IncomeTaxBrackets []IncomeTaxBracket `json:"income_tax_brackets"`
 	Sources           []Source           `json:"sources"`
 }
@@ -73,6 +74,19 @@ type EarningType struct {
 	EmployerCost  bool   `json:"employer_cost"`
 	RuleID        string `json:"rule_id"`
 	SourceID      string `json:"source_id"`
+}
+
+type IncentiveRule struct {
+	Code                   string     `json:"code"`
+	Description            string     `json:"description"`
+	Kind                   string     `json:"kind"`
+	Rate                   money.Rate `json:"rate"`
+	ValidFrom              string     `json:"valid_from"`
+	ValidTo                string     `json:"valid_to"`
+	RequiresManufacturing  *bool      `json:"requires_manufacturing"`
+	MutuallyExclusiveGroup string     `json:"mutually_exclusive_group"`
+	RuleID                 string     `json:"rule_id"`
+	SourceID               string     `json:"source_id"`
 }
 
 type IncomeTaxBracket struct {
@@ -192,6 +206,50 @@ func (c Config) Validate() error {
 		problems = append(problems, "earning_types must define base_salary")
 	}
 
+	incentiveCodes := make(map[string]struct{}, len(c.Incentives))
+	for index, incentive := range c.Incentives {
+		prefix := fmt.Sprintf("incentives[%d]", index)
+		if incentive.Code == "" {
+			problems = append(problems, prefix+".code is required")
+		} else {
+			if _, exists := incentiveCodes[incentive.Code]; exists {
+				problems = append(problems, "duplicate incentive code "+incentive.Code)
+			}
+			incentiveCodes[incentive.Code] = struct{}{}
+		}
+		if incentive.Description == "" {
+			problems = append(problems, prefix+".description is required")
+		}
+		if incentive.Kind != "employer_long_term_rate_reduction" {
+			problems = append(problems, prefix+".kind must be employer_long_term_rate_reduction")
+		}
+		if incentive.Rate <= 0 || incentive.Rate > c.Parameters.EmployerLongTermRate {
+			problems = append(problems, prefix+".rate must be positive and not exceed employer_long_term_rate")
+		}
+		validFrom, validFromErr := parseDate(incentive.ValidFrom)
+		validTo, validToErr := parseDate(incentive.ValidTo)
+		if validFromErr != nil {
+			problems = append(problems, prefix+".valid_from must be YYYY-MM-DD")
+		}
+		if validToErr != nil {
+			problems = append(problems, prefix+".valid_to must be YYYY-MM-DD")
+		}
+		if validFromErr == nil && validToErr == nil && validFrom.After(validTo) {
+			problems = append(problems, prefix+".valid_from cannot be after valid_to")
+		}
+		if incentive.MutuallyExclusiveGroup == "" {
+			problems = append(problems, prefix+".mutually_exclusive_group is required")
+		}
+		if incentive.RuleID == "" {
+			problems = append(problems, prefix+".rule_id is required")
+		}
+		if incentive.SourceID == "" {
+			problems = append(problems, prefix+".source_id is required")
+		} else if _, exists := sourceIDs[incentive.SourceID]; !exists {
+			problems = append(problems, prefix+".source_id references unknown source_id "+incentive.SourceID)
+		}
+	}
+
 	last := money.Money(0)
 	lastOpen := false
 	for index, bracket := range c.IncomeTaxBrackets {
@@ -266,6 +324,15 @@ func (c Config) EarningType(code string) (EarningType, bool) {
 		}
 	}
 	return EarningType{}, false
+}
+
+func (c Config) Incentive(code string) (IncentiveRule, bool) {
+	for _, incentive := range c.Incentives {
+		if incentive.Code == code {
+			return incentive, true
+		}
+	}
+	return IncentiveRule{}, false
 }
 
 func (c Config) Source(id string) Source {

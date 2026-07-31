@@ -57,6 +57,18 @@ MCT Hukuk ve Haklarım Ne gibi siteler bu kalemlerin çoğunu aynı değerlerle 
 
 300.000 TL vakasında özellikle şu kontrol yapılır: brüt ücret 300.000 TL olmasına rağmen SGK matrahı resmi aylık tavan olan 297.270 TL’de kalır. [Omnvert’in SGK tavanı görünümü](https://omnvert.com/tr/hesaplama/net-maas-hesaplama) çalışan SGK’sını 41.617,80 TL ve çalışan işsizlik primini 2.972,70 TL göstererek bu davranışı doğrular. Kaynağın 250,70 TL olarak gösterdiği damga vergisi istisnası vergi tutarıdır; motorun `bases.stamp_tax_exempt` alanı ise istisna edilen brüt matrahı (33.030,00 TL) temsil eder.
 
+## İşveren SGK indirim benchmarkları
+
+2026 resmi asgari ücret tablosundaki işveren maliyetleri ayrıca test edilir:
+
+| İşyeri durumu | İşveren MYÖ | İşveren GSS | İşveren KVSK | İşveren işsizlik | Toplam maliyet |
+|---|---:|---:|---:|---:|---:|
+| İndirim yok | 3.963,60 | 2.477,25 | 743,18 | 660,60 | 40.874,63 |
+| İmalat dışı, 2 puan | 3.303,00 | 2.477,25 | 743,18 | 660,60 | 40.214,03 |
+| İmalat, 5 puan | 2.312,10 | 2.477,25 | 743,18 | 660,60 | 39.223,13 |
+
+Bu satırlar [ÇSGB’nin 2026 tablosunda](https://www.csgb.gov.tr/poco-pages/asgari-ucret/) yayımlanan 40.874,63 TL, 40.214,03 TL ve 39.223,13 TL toplamlarıyla uyumludur. İndirim yalnızca işveren malullük, yaşlılık ve ölüm sigortası payını azaltır; GSS, kısa vadeli sigorta kolları ve işveren işsizlik primi aynı kalır. Kod/uygunluk sözleşmesi [`config/README.md`](config/README.md) içindedir.
+
 ## 50.000 TL için 12 aylık kümülatif seri
 
 Bu seri, yalnızca tek aylık net ücreti değil, kümülatif gelir vergisi ve asgari ücret istisnasının yıl içinde nasıl değiştiğini kontrol eder. Temmuzda asgari ücret istisnasının 4.537,75 TL’ye, ağustostan itibaren 5.615,10 TL’ye çıkması ayrı bir asgari ücret istisnası kümülatif matrahı tutulmasının kritik olduğunu gösterir.

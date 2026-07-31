@@ -98,6 +98,8 @@ Güncel SGK kaynakları teşvikleri belge/kanun kodları ve şartlarla yürütü
 
 Buradaki `evidence_required` alanları motorun belge sakladığı anlamına gelmez. Çağıran sistem yalnızca doğrulanmış boolean/enum sonuçlarını gönderir.
 
+2026 ilk teşvik katmanında yalnızca 5510 kapsamındaki işveren MYÖ primi indirimleri açılmıştır: imalat dışı özel sektör için 2 puan, imalat sektörü için 5 puan. Motor uygunluk belgesi veya şartlarını kendisi üretmez; çağıran sistem `eligibility_confirmed: true` claim’iyle sorumluluğu üstlenir. GSS, kısa vadeli sigorta kolları ve işveren işsizlik primi bu indirimle azaltılmaz. Diğer teşvik kodları ayrı kural ve kanıt modelleri tamamlanmadan config’e eklenmemelidir.
+
 ### 3.5 Maaş haczi ve nafaka
 
 İİK m.83 uygulaması, “net ücretin daima dörtte biri” gibi basit bir fonksiyon olarak ele alınmamalı. İcra/nafaka emrinin tarihi, kesinti sırası, emrin türü, birden fazla dosya ve ilgili istisnalar hesaplamayı etkileyebilir. Motorun girdisi örneğin şöyle olmalı:
@@ -132,7 +134,8 @@ Kaynak emir/karar numarası gibi kişisel veya hassas bilgiler mümkünse motoru
 6. Damga vergisi matrahı ve istisnalar.
 7. İşveren toplam maliyeti.
 8. Açıklamalı bordro satırları ve yuvarlama/audit bilgisi.
-9. İsteğe bağlı kesinti modülü: icra/nafaka/avans/özel kesintiler.
+9. Çağıranın uygunluğu doğruladığı işveren SGK MYÖ primi indirimleri.
+10. İsteğe bağlı kesinti modülü: icra/nafaka/avans/özel kesintiler.
 
 4/b, 4/c/657, ev hizmetleri, denizcilik, basın, yabancı çalışan, emekli/SGDP ve toplu iş sözleşmesi profilleri ilk profilin içine gizlenmemeli; ayrı kural setleri olmalı.
 
@@ -202,6 +205,7 @@ Kimlik numarası, ad-soyad ve banka bilgisi hesap için zorunlu değilse alınma
   },
   "employee_deductions": [],
   "employer_costs": [],
+  "employer_incentives": [],
   "taxes": [],
   "net_pay": "28075.50",
   "next_state": {

@@ -51,6 +51,7 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 	if err := e.validateInput(in); err != nil {
 		return domain.CalculationResult{}, err
 	}
+	appliedIncentives := e.appliedIncentives(in)
 
 	result := domain.CalculationResult{
 		ProfileID:      e.config.ProfileID,
@@ -61,10 +62,14 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 			"Standart özel sektör 4/a aylık brüt ücret hesabı uygulandı.",
 			"Kümülatif gelir vergisi ve asgari ücret istisnası matrahları prior_state üzerinden alındı ve next_state olarak döndürüldü.",
 		},
-		Warnings: []domain.Warning{
-			{Code: "employer_incentives_not_applied", Message: "İlk sürümde SGK işveren teşvik ve indirimleri uygulanmamıştır."},
-			{Code: "minimum_wage_support_not_applied", Message: "İlk sürümde 2026 asgari ücret desteği uygulanmamıştır."},
-		},
+		Warnings:           []domain.Warning{{Code: "minimum_wage_support_not_applied", Message: "2026 asgari ücret desteği bu sürümde uygulanmamıştır."}},
+		EmployerIncentives: []domain.LineItem{},
+	}
+	if len(appliedIncentives) == 0 {
+		result.Warnings = append(result.Warnings, domain.Warning{
+			Code:    "employer_incentives_not_applied",
+			Message: "İstek içinde uygunluğu doğrulanmış bir SGK işveren indirimi gönderilmedi.",
+		})
 	}
 
 	var grossTotal, rawSGKBase, incomeTaxGross, stampTaxGross, employerGross money.Money
@@ -153,7 +158,13 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		result.Explanations = append(result.Explanations, "Asgari ücret damga vergisi istisnası uygulandı.")
 	}
 
-	employerLongTerm := params.EmployerLongTermRate.Multiply(sgkBase)
+	employerLongTermRate := params.EmployerLongTermRate
+	for _, incentive := range appliedIncentives {
+		employerLongTermRate -= incentive.Rate
+	}
+	employerLongTerm := employerLongTermRate.Multiply(sgkBase)
+	undiscountedEmployerLongTerm := params.EmployerLongTermRate.Multiply(sgkBase)
+	employerIncentiveTotal := undiscountedEmployerLongTerm.Sub(employerLongTerm)
 	employerHealth := params.EmployerHealthRate.Multiply(sgkBase)
 	employerShortTerm := params.EmployerShortTermRate.Multiply(sgkBase)
 	employerUnemployment := params.EmployerUnemploymentRate.Multiply(sgkBase)
@@ -192,6 +203,15 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		line("employer_unemployment", "İşveren işsizlik sigortası", employerUnemployment, e.config.RuleRefs.EmployerUnemployment),
 		line("total_employer_cost", "İşveren toplam maliyeti", employerTotal, e.config.RuleRefs.EmployerTotalCost),
 	}
+	for _, incentive := range appliedIncentives {
+		result.EmployerIncentives = append(result.EmployerIncentives, line(
+			incentive.Code,
+			incentive.Description,
+			employerIncentiveTotal,
+			rules.RuleRef{ID: incentive.RuleID, SourceID: incentive.SourceID},
+		))
+		result.Explanations = append(result.Explanations, incentive.Description+" uygulandı.")
+	}
 	result.NetPay = grossTotal.Sub(employeeSGK).Sub(employeeUnemployment).Sub(incomeTax).Sub(stampTax)
 	result.NextState = domain.PriorState{
 		Year:                                     in.PriorState.Year,
@@ -214,6 +234,9 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		e.config.RuleRefs.EmployerTotalCost,
 	} {
 		addTrace(&result, ref.ID, ref.SourceID, e.config)
+	}
+	for _, incentive := range appliedIncentives {
+		addTrace(&result, incentive.RuleID, incentive.SourceID, e.config)
 	}
 
 	return result, nil
@@ -306,6 +329,40 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 		add("invalid_date_range", "employee.employment_end", "employment_end employment_start tarihinden önce olamaz")
 	}
 
+	seenIncentiveGroups := make(map[string]string, len(in.Incentives))
+	seenIncentiveKinds := make(map[string]string, len(in.Incentives))
+	for index, claim := range in.Incentives {
+		field := fmt.Sprintf("incentives[%d]", index)
+		if claim.Code == "" {
+			add("missing_required_fact", field+".code", "teşvik kodu zorunludur")
+			continue
+		}
+		incentive, exists := e.config.Incentive(claim.Code)
+		if !exists {
+			add("unknown_incentive_code", field+".code", "teşvik kodu config içinde tanımlı değil")
+			continue
+		}
+		if !claim.EligibilityConfirmed {
+			add("incentive_not_confirmed", field+".eligibility_confirmed", "teşvik uygunluğu çağıran sistem tarafından doğrulanmalıdır")
+		}
+		if periodErr == nil && !incentivePeriodSupported(incentive, in.Period) {
+			add("incentive_not_valid_for_period", field+".code", "teşvik kodu hesaplanan period için yürürlükte değil")
+		}
+		if incentive.RequiresManufacturing != nil && *incentive.RequiresManufacturing != in.Company.Manufacturing {
+			add("incentive_not_applicable", field+".code", "teşvik kodu company.manufacturing bilgisiyle uyumlu değil")
+		}
+		if previous, exists := seenIncentiveGroups[incentive.MutuallyExclusiveGroup]; exists {
+			add("conflicting_incentives", field+".code", "teşvik kodu "+previous+" ile aynı karşılıklı dışlama grubunda")
+		} else {
+			seenIncentiveGroups[incentive.MutuallyExclusiveGroup] = incentive.Code
+		}
+		if previous, exists := seenIncentiveKinds[incentive.Kind]; exists {
+			add("conflicting_incentives", field+".code", "teşvik kodu "+previous+" ile aynı teşvik türünde üst üste uygulanamaz")
+		} else {
+			seenIncentiveKinds[incentive.Kind] = incentive.Code
+		}
+	}
+
 	if len(in.Earnings) == 0 {
 		add("missing_required_fact", "earnings", "en az bir kazanç kalemi zorunludur")
 	}
@@ -327,6 +384,35 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 		return validation
 	}
 	return nil
+}
+
+func (e *Engine) appliedIncentives(in domain.CalculationInput) []rules.IncentiveRule {
+	if len(in.Incentives) == 0 {
+		return nil
+	}
+	applied := make([]rules.IncentiveRule, 0, len(in.Incentives))
+	for _, claim := range in.Incentives {
+		incentive, exists := e.config.Incentive(claim.Code)
+		if exists {
+			applied = append(applied, incentive)
+		}
+	}
+	return applied
+}
+
+func incentivePeriodSupported(incentive rules.IncentiveRule, period string) bool {
+	periodTime, err := time.Parse("2006-01", period)
+	if err != nil {
+		return false
+	}
+	from, fromErr := time.Parse("2006-01-02", incentive.ValidFrom)
+	to, toErr := time.Parse("2006-01-02", incentive.ValidTo)
+	if fromErr != nil || toErr != nil {
+		return false
+	}
+	periodStart := time.Date(periodTime.Year(), periodTime.Month(), 1, 0, 0, 0, 0, time.UTC)
+	periodEnd := time.Date(periodTime.Year(), periodTime.Month()+1, 0, 0, 0, 0, 0, time.UTC)
+	return !periodEnd.Before(from) && !periodStart.After(to)
 }
 
 func (e *Engine) taxDelta(before, after money.Money) money.Money {

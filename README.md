@@ -10,9 +10,10 @@ Stateless, config-driven Türkiye bordro hesaplama servisi.
 - damga vergisi ve asgari ücret damga vergisi istisnası;
 - prime esas kazanç alt/üst sınırları;
 - dışarıdan alınan kümülatif gelir vergisi ve asgari ücret istisnası durumu (`prior_state`);
+- çağıranın uygunluğunu doğruladığı 2026 işveren SGK 2/5 puan indirimleri;
 - açıklamalı sonuç, uyarılar ve kural izi.
 
-Teşvikler, asgari ücret desteği, icra/nafaka, emekli/SGDP, çoklu işveren, geriye dönük ödeme, PDF ve MUPHB çıktısı bu sürümde uygulanmaz.
+Asgari ücret desteği, diğer istihdam teşvikleri, icra/nafaka, emekli/SGDP, çoklu işveren, geriye dönük ödeme, PDF ve MUPHB çıktısı bu sürümde uygulanmaz. Desteklenen işveren indirimleri ve muhasebeci config kullanım kuralları [`config/README.md`](config/README.md) içindedir.
 
 ## Çalıştırma
 
@@ -75,6 +76,19 @@ curl -sS http://localhost:8080/v1/calculate \
 `earnings` içinde vergi veya SGK bayrağı gönderilmez. Bu sınıflandırmayı muhasebecinin yönettiği config içindeki `earning_types` belirler. Kullanıcı yalnızca tutar ve miktar gibi dönem verisini gönderir. `amount`, ilgili bordro dönemi için brüt tutardır; `quantity` ile çarpılır. Örneğin 40.000 TL temel ücret ve iki adet 5.000 TL brüt prim, dönem brütünü 50.000 TL yapar.
 
 İlk profilde `employee.days`, çağıran sistemin hesaplayıp gönderdiği kesin SGK gün sayısıdır. Servis bu sayıyı SGK alt/üst sınırı ve asgari ücret istisnası için kullanır; aylık sözleşme ücretinden otomatik gün hesabı veya işe giriş/çıkış tarihinden otomatik bordro tutarı üretmez. `employment_start`, `employment_end` ve `hours` alanları biçim/tutarlılık kontrolünden geçer; puantajdan gün türetme ayrı bir kapsamdır.
+
+İşveren indirimi kullanılacaksa request’e yalnızca uygunluğu dış süreçte doğrulanmış claim gönderilir:
+
+```json
+"incentives": [
+  {
+    "code": "sgk_employer_2_points",
+    "eligibility_confirmed": true
+  }
+]
+```
+
+İndirim uygulanırsa sonuçta ayrı bir `employer_incentives` listesi oluşur. İndirimli gerçek işveren MYÖ primi `employer_costs` içindeki `employer_long_term` kalemidir. Claim gönderilmezse işveren teşviki uygulanmaz ve sonuç uyarı döndürür.
 
 ## Stateless sınırı
 

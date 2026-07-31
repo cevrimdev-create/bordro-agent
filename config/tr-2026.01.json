@@ -89,6 +89,32 @@
       "source_id": "sgk-pek-2026"
     }
   ],
+  "incentives": [
+    {
+      "code": "sgk_employer_2_points",
+      "description": "İmalat dışı özel sektör için işveren MYÖ primi 2 puan indirimi",
+      "kind": "employer_long_term_rate_reduction",
+      "rate": "0.02",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "requires_manufacturing": false,
+      "mutually_exclusive_group": "employer_long_term_rate_reduction",
+      "rule_id": "tr-2026.incentive.sgk.employer.long_term.2_points",
+      "source_id": "sgk-incentives-2026"
+    },
+    {
+      "code": "sgk_employer_5_points_manufacturing",
+      "description": "İmalat sektörü için işveren MYÖ primi 5 puan indirimi",
+      "kind": "employer_long_term_rate_reduction",
+      "rate": "0.05",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "requires_manufacturing": true,
+      "mutually_exclusive_group": "employer_long_term_rate_reduction",
+      "rule_id": "tr-2026.incentive.sgk.employer.long_term.5_points_manufacturing",
+      "source_id": "sgk-incentives-2026"
+    }
+  ],
   "income_tax_brackets": [
     {
       "up_to": "190000.00",
@@ -151,6 +177,11 @@
       "id": "gib-stamp-tax-2026",
       "url": "https://cdn.gib.gov.tr/api/gibportal-file/file/getFile?objectKey=MEVZUAT_TEBLIGLER%2FUNIVERSAL%2F2025%2F488_Tablo1_01102025.pdf",
       "retrieved_at": "2026-07-31"
+    },
+    {
+      "id": "sgk-incentives-2026",
+      "url": "https://www.sgk.gov.tr/Content/Post/c52f99f0-da6c-4029-9b9a-a0d6f96a6a42/Guncel-Sigorta-Primi-Tesvik-Destek-ve-Indirimleri-2026-01-12-03-04-11",
+      "retrieved_at": "2026-08-01"
     }
   ]
 }

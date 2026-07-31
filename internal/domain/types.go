@@ -3,14 +3,15 @@ package domain
 import "github.com/cevrim/bordro-agent/internal/money"
 
 type CalculationInput struct {
-	ProfileID      string        `json:"profile_id"`
-	RuleSetVersion string        `json:"rule_set_version"`
-	Period         string        `json:"period"`
-	PaymentDate    string        `json:"payment_date"`
-	Company        CompanyFacts  `json:"company"`
-	Employee       EmployeeFacts `json:"employee"`
-	Earnings       []Earning     `json:"earnings"`
-	PriorState     PriorState    `json:"prior_state"`
+	ProfileID      string           `json:"profile_id"`
+	RuleSetVersion string           `json:"rule_set_version"`
+	Period         string           `json:"period"`
+	PaymentDate    string           `json:"payment_date"`
+	Company        CompanyFacts     `json:"company"`
+	Employee       EmployeeFacts    `json:"employee"`
+	Earnings       []Earning        `json:"earnings"`
+	Incentives     []IncentiveClaim `json:"incentives"`
+	PriorState     PriorState       `json:"prior_state"`
 }
 
 type CompanyFacts struct {
@@ -36,6 +37,13 @@ type Earning struct {
 	Quantity int64       `json:"quantity"`
 }
 
+// IncentiveClaim is a caller-provided, already-reviewed eligibility claim.
+// The stateless engine does not discover or prove legal eligibility itself.
+type IncentiveClaim struct {
+	Code                 string `json:"code"`
+	EligibilityConfirmed bool   `json:"eligibility_confirmed"`
+}
+
 type PriorState struct {
 	Year                                     int         `json:"year"`
 	AsOfPeriod                               string      `json:"as_of_period"`
@@ -52,6 +60,7 @@ type CalculationResult struct {
 	Bases              Bases       `json:"bases"`
 	EmployeeDeductions []LineItem  `json:"employee_deductions"`
 	EmployerCosts      []LineItem  `json:"employer_costs"`
+	EmployerIncentives []LineItem  `json:"employer_incentives"`
 	Taxes              []LineItem  `json:"taxes"`
 	NetPay             money.Money `json:"net_pay"`
 	NextState          PriorState  `json:"next_state"`

@@ -217,6 +217,7 @@ func benchmarkField(result domain.CalculationResult, field string) (money.Money,
 	}{
 		{name: "employee_deductions.", items: result.EmployeeDeductions},
 		{name: "employer_costs.", items: result.EmployerCosts},
+		{name: "employer_incentives.", items: result.EmployerIncentives},
 	} {
 		if strings.HasPrefix(field, prefix.name) {
 			code := strings.TrimPrefix(field, prefix.name)
