@@ -1,0 +1,87 @@
+# Bordro Agent
+
+Stateless, config-driven Türkiye bordro hesaplama servisi.
+
+İlk sürüm yalnızca özel sektör `4/a` çalışanı için aylık brüt ücret hesabını destekler:
+
+- çalışan SGK ve işsizlik sigortası primleri;
+- işveren yasal prim maliyetleri;
+- 2026 ücret gelir vergisi tarifesi ve asgari ücret gelir vergisi istisnası;
+- damga vergisi ve asgari ücret damga vergisi istisnası;
+- prime esas kazanç alt/üst sınırları;
+- dışarıdan alınan kümülatif gelir vergisi durumu (`prior_state`);
+- açıklamalı sonuç, uyarılar ve kural izi.
+
+Teşvikler, asgari ücret desteği, icra/nafaka, emekli/SGDP, çoklu işveren, geriye dönük ödeme, PDF ve MUPHB çıktısı bu sürümde uygulanmaz.
+
+## Çalıştırma
+
+Önce config’i doğrula:
+
+```bash
+go run ./cmd/bordro-api -config config/tr-2026.01.json -validate-config
+```
+
+API’yi başlat:
+
+```bash
+go run ./cmd/bordro-api -config config/tr-2026.01.json -addr :8080
+```
+
+Servis `POST /v1/calculate` ve `GET /healthz` endpoint’lerini açar.
+
+## Render deploy
+
+Kök dizindeki `Dockerfile` ve `render.yaml`, Render Blueprint ile Docker tabanlı web servisi oluşturmak için hazırdır. GitHub repo bağlandıktan sonra Render’da **New > Blueprint** seçip repo’yu göstererek `render.yaml` dosyasını uygula. `healthCheckPath` `/healthz` olarak ayarlıdır ve kalıcı disk kullanılmaz.
+
+Render’ın verdiği `PORT` değişkeni servis tarafından otomatik kullanılır.
+
+## Örnek istek
+
+```bash
+curl -sS http://localhost:8080/v1/calculate \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "profile_id": "tr-private-4a",
+    "rule_set_version": "tr-2026.01",
+    "period": "2026-07",
+    "payment_date": "2026-07-31",
+    "company": {
+      "sector": "other"
+    },
+    "employee": {
+      "opaque_id": "employee-123",
+      "insurance_profile": "4a",
+      "days": 30,
+      "hours": 225,
+      "retired_or_sgdp": false
+    },
+    "earnings": [
+      {
+        "code": "base_salary",
+        "amount": "33030.00",
+        "quantity": 1
+      }
+    ],
+    "prior_state": {
+      "year": 2026,
+      "as_of_period": "",
+      "cumulative_income_tax_base_before_period": "0.00"
+    }
+  }'
+```
+
+`earnings` içinde vergi veya SGK bayrağı gönderilmez. Bu sınıflandırmayı muhasebecinin yönettiği config içindeki `earning_types` belirler. Kullanıcı yalnızca tutar ve miktar gibi dönem verisini gönderir.
+
+## Stateless sınırı
+
+Servis config’i bellekte okur; çalışan verisini, istek gövdesini veya `prior_state` değerini kalıcı olarak yazmaz. Kümülatif matrahı saklama ve bir sonraki çağrıda geri gönderme görevi çağıran sisteme aittir.
+
+Config sürümleri değiştirilemez release artefaktları gibi ele alınmalıdır. Geçmiş bordroyu yeniden üretmek için çağıran sistem kullanılan config sürümünü, input’u ve sonucu kendi tarafında saklamalıdır.
+
+## Test
+
+```bash
+go test ./...
+go vet ./...
+```
