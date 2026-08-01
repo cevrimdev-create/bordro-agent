@@ -33,14 +33,16 @@ type capabilitiesResponse struct {
 }
 
 type earningCapability struct {
-	Code           string                          `json:"code"`
-	Description    string                          `json:"description"`
-	QuantityUnit   string                          `json:"quantity_unit"`
-	CashPayable    bool                            `json:"cash_payable"`
-	EmployerCost   bool                            `json:"employer_cost"`
-	BaseTreatments earningBaseTreatmentsCapability `json:"base_treatments"`
-	RuleID         string                          `json:"rule_id"`
-	SourceIDs      []string                        `json:"source_ids"`
+	Code               string                          `json:"code"`
+	Description        string                          `json:"description"`
+	QuantityUnit       string                          `json:"quantity_unit"`
+	MaximumUnitAmount  *string                         `json:"maximum_unit_amount,omitempty"`
+	CashPayable        bool                            `json:"cash_payable"`
+	EmployerCost       bool                            `json:"employer_cost"`
+	BaseTreatments     earningBaseTreatmentsCapability `json:"base_treatments"`
+	RequiredClaimFacts []claimFactCapability           `json:"required_claim_facts"`
+	RuleID             string                          `json:"rule_id"`
+	SourceIDs          []string                        `json:"source_ids"`
 }
 
 type earningBaseTreatmentsCapability struct {
@@ -113,20 +115,36 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 	earningTypes := make([]earningCapability, 0, len(s.config.EarningTypes))
 	for _, earning := range s.config.EarningTypes {
+		var maximumUnitAmount *string
+		if earning.MaximumUnitAmount != nil {
+			value := earning.MaximumUnitAmount.String()
+			maximumUnitAmount = &value
+		}
+		requiredFacts := make([]claimFactCapability, 0, len(earning.RequiredClaimFacts))
+		for _, requirement := range earning.RequiredClaimFacts {
+			requiredFacts = append(requiredFacts, claimFactCapability{
+				Code:            requirement.Code,
+				Type:            requirement.Type,
+				ExpectedBoolean: requirement.ExpectedBoolean,
+				AllowedValues:   append([]string(nil), requirement.AllowedValues...),
+			})
+		}
 		baseTreatments := earningBaseTreatmentsCapability{
 			SGK:       earningTreatmentCapability(earning.BaseTreatment(rules.EarningBaseSGK)),
 			IncomeTax: earningTreatmentCapability(earning.BaseTreatment(rules.EarningBaseIncomeTax)),
 			StampTax:  earningTreatmentCapability(earning.BaseTreatment(rules.EarningBaseStampTax)),
 		}
 		earningTypes = append(earningTypes, earningCapability{
-			Code:           earning.Code,
-			Description:    earning.Description,
-			QuantityUnit:   earning.EffectiveQuantityUnit(),
-			CashPayable:    earning.IsCashPayable(),
-			EmployerCost:   earning.EmployerCost,
-			BaseTreatments: baseTreatments,
-			RuleID:         earning.RuleID,
-			SourceIDs:      earning.SourceIDs(),
+			Code:               earning.Code,
+			Description:        earning.Description,
+			QuantityUnit:       earning.EffectiveQuantityUnit(),
+			MaximumUnitAmount:  maximumUnitAmount,
+			CashPayable:        earning.IsCashPayable(),
+			EmployerCost:       earning.EmployerCost,
+			BaseTreatments:     baseTreatments,
+			RequiredClaimFacts: requiredFacts,
+			RuleID:             earning.RuleID,
+			SourceIDs:          earning.SourceIDs(),
 		})
 	}
 	incentives := make([]incentiveCapability, 0, len(s.config.Incentives))

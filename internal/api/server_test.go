@@ -218,6 +218,99 @@ func TestCapabilitiesDescribesSchema2EarningTreatments(t *testing.T) {
 	}
 }
 
+func TestCapabilitiesDescribesTransportCardLimitAndFacts(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.05.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var response capabilitiesResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	var transport *earningCapability
+	for index := range response.EarningTypes {
+		if response.EarningTypes[index].Code == "transport_card_in_kind" {
+			transport = &response.EarningTypes[index]
+			break
+		}
+	}
+	if transport == nil {
+		t.Fatal("transport_card_in_kind capability not found")
+	}
+	if transport.MaximumUnitAmount == nil || *transport.MaximumUnitAmount != "158.00" || transport.CashPayable {
+		t.Fatalf("unexpected transport capability: %#v", transport)
+	}
+	if len(transport.RequiredClaimFacts) != 4 || transport.RequiredClaimFacts[0].ExpectedBoolean == nil || !*transport.RequiredClaimFacts[0].ExpectedBoolean {
+		t.Fatalf("unexpected transport claim facts: %#v", transport.RequiredClaimFacts)
+	}
+}
+
+func TestCalculateEndpointAcceptsVerifiedEarningFacts(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.05.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	salary, _ := money.Parse("33030.00")
+	transportAmount, _ := money.Parse("158.00")
+	input := domain.CalculationInput{
+		ProfileID:      config.ProfileID,
+		RuleSetVersion: config.RuleSetVersion,
+		Period:         "2026-07",
+		PaymentDate:    "2026-07-31",
+		Company:        domain.CompanyFacts{Manufacturing: false},
+		Employee: domain.EmployeeFacts{
+			OpaqueID:         "employee-transport-api-test",
+			InsuranceProfile: "4a",
+			Days:             30,
+			Hours:            225,
+			RetiredOrSGDP:    false,
+		},
+		Earnings: []domain.Earning{
+			{Code: "base_salary", Amount: salary, Quantity: 1},
+			{
+				Code:     "transport_card_in_kind",
+				Amount:   transportAmount,
+				Quantity: 20,
+				Facts: map[string]domain.ClaimFactValue{
+					"employer_transport_service_not_provided": domain.BooleanClaimFact(true),
+					"public_transport_use_restricted":         domain.BooleanClaimFact(true),
+					"expense_documented":                      domain.BooleanClaimFact(true),
+					"amount_excludes_deductible_vat":          domain.BooleanClaimFact(true),
+				},
+			},
+		},
+		PriorState: domain.PriorState{Year: 2026},
+	}
+	body, err := json.Marshal(input)
+	if err != nil {
+		t.Fatalf("marshal input: %v", err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/v1/calculate", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var result domain.CalculationResult
+	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode result: %v", err)
+	}
+	if result.NetPay.String() != "28075.50" || len(result.Earnings) != 2 || result.Earnings[1].CashPayable {
+		t.Fatalf("unexpected transport calculation: %#v", result)
+	}
+}
+
 func TestHealthEndpointIncludesRuleSetIdentity(t *testing.T) {
 	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
 	if err != nil {

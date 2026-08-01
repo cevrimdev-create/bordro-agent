@@ -109,13 +109,19 @@ Motorun teknik teşvik modeli işveren prim faydasını tek bir toplam oran olar
 
 `tr-2026.04`, önceki paketleri değiştirmeden config şema sürümü 2 ile kazanç sınıflandırmasını genişletir. `quantity_unit`, `cash_payable`, `employer_cost` ve SGK/GV/damga için ayrı `base_treatments` alanları config’te ilan edilir. Her matrah davranışı `included`, `excluded` veya birim başına limitli `per_unit_exemption` olabilir. Böylece nakit ödenecek brüt, ayni menfaat değeri, işveren maliyeti ve üç ayrı matrah aynı boolean’a indirgenmez. Şema sürümü 1’deki eski matrah bayrakları yalnız geçmiş paketlerin yeniden üretimi için geriye uyumlu kalır.
 
+`tr-2026.05`, kazanç kodlarına `maximum_unit_amount` ve `required_claim_facts` sözleşmesini ekler. Toplu taşıma kartı/bileti, KDV hariç günlük 158 TL’ye kadar; işverenin ayrıca servis sağlamaması, kullanımın toplu taşımayla sınırlandırılması, harcamanın belgelendirilmesi ve girilen tutarın indirilebilir KDV’yi içermemesi dış süreçte doğrulandığında hesaplanır. Bu koşullar istek içindeki boolean fact’lerle taşınır; eksik, sağlanmamış veya config dışı fact hesabı reddettirir.
+
 Teşvik uygunluğu tek bir genel boolean ile sınırlı kalmamalıdır. Config, dış süreçte doğrulanması gereken normalize fact’leri `required_claim_facts` olarak boolean veya sınırlı enum türünde ilan edebilir. Çağıran sistem yalnız bu sonuçları claim içinde göndermeli; motor eksik, yanlış tipli, beklenen koşulu sağlamayan veya config dışı fact’i reddetmelidir. Uygunluğu kanıtlayan ham belgeler, kişi bilgileri ve serbest metin açıklamalar hesap motoruna taşınmamalıdır.
 
 ### 3.5 Nakit/ayni kazanç ve günlük istisna modeli
 
 Aktif katalog temel ücret, brüt prim/ikramiye, çağıranın hesapladığı brüt fazla çalışma, nakit/ayni yemek ve nakit/ayni ulaşım kodlarını içerir. Nakit yemek yardımında 2026 SGK istisnası çalışılan gün başına 158 TL; gelir vergisi istisnası gün başına 300 TL’dir. Gelir vergisinden istisna edilen kısım damga vergisi matrahına da alınmaz. Her limit kazanç satırının `quantity` değeriyle çarpılır ve satır tutarıyla sınırlandırılır; aşan kısım ilgili matraha girer.
 
-İşyerinde veya müştemilatında ayni sağlanan yemek ile işveren servisinin değeri çalışana ödenecek nakit brüte eklenmez; fakat işverenin katlandığı maliyet olarak sonuçta görünür. Nakit yol yardımı mevcut pakette SGK, gelir ve damga vergisi matrahlarına tam dahil edilir. Toplu taşıma kartı/bileti ödemesi nakit yol veya servisle aynı varsayılmaz ve ayrı SGK/vergi kuralı doğrulanana kadar katalogda desteklenmez.
+İşyerinde veya müştemilatında ayni sağlanan yemek ile işveren servisinin değeri çalışana ödenecek nakit brüte eklenmez; fakat işverenin katlandığı maliyet olarak sonuçta görünür. Nakit yol yardımı mevcut pakette SGK, gelir ve damga vergisi matrahlarına tam dahil edilir.
+
+Toplu taşıma kartı/bileti menfaati nakit yol veya servisle aynı varsayılmaz. GVK 23/10 ve 311 Seri No.lu Tebliğ koşulları sağlandığında 2026 için KDV hariç günlük 158 TL’ye kadar gelir vergisinden; buna karşılık gelen bordro kısmı damga vergisinden istisnadır. SGK yönünden yalnız toplu taşımaya özgülenmiş kart/bilet, nakit yol ödemesi değil ayni menfaat olarak modellenir. Günlük sınırı aşan kısım GİB açıklamasında net ücret kabul edilip brütleştirildiğinden mevcut brüt-girdi motoru bu kısmı yanlış varsaymak yerine reddeder.
+
+Özel sağlık ve BES için SGK istisnası iki ödemenin aylık toplamına uygulanan brüt asgari ücretin %30’udur. Gelir vergisinde işverenin ödediği özel sağlık primi önce net menfaat olarak brütleştirilir, şartları varsa ücret matrahından %15 aylık ve yıllık asgari ücret sınırıyla indirilebilir; BES katkısı ücret matrahından indirilemez ve işverenin ticari kazanç indirimiyle koordinasyon gerektirir. Bu ortak limitler ve yıllık durum mevcut basit satır istisnasına indirgenemediğinden `.05` paketinde bu iki kod bilinçli olarak açılmaz.
 
 Fazla çalışma kodu, 4857 m.41’deki %50 veya fazla sürelerle çalışmadaki %25 zam oranını motorun kendisinin seçtiği anlamına gelmez. Çağıran sistem çalışma türünü ve normal saat ücretini belirleyip zamlı saatlik brüt tutarı `amount`, saat sayısını `quantity` olarak gönderir. Puantajdan ücret türetme sonraki modüldür.
 
@@ -163,7 +169,7 @@ Kaynak emir/karar numarası gibi kişisel veya hassas bilgiler mümkünse motoru
 ```json
 {
   "profile_id": "tr-private-4a",
-  "rule_set_version": "tr-2026.04",
+  "rule_set_version": "tr-2026.05",
   "period": "2026-07",
   "payment_date": "2026-07-31",
   "company": {
@@ -212,7 +218,7 @@ JSON sözleşmesinde `false`, boş string veya `"0.00"` hukuken ve hesap bakım�
 
 ```json
 {
-  "rule_set_version": "tr-2026.04",
+  "rule_set_version": "tr-2026.05",
   "rule_set_sha256": "<config artefakt SHA-256>",
   "gross_total": "33030.00",
   "earnings": [
@@ -352,7 +358,7 @@ Her config sürümü için golden test seti tutulmalı. Testlerde kişisel veri 
 - Kümülatif matrahın yeni dönemden taşınması ve `next_state` üretimi.
 - Asgari ücret vergi istisnasının tam ve kısmi ayda uygulanması.
 - SGK prime esas kazanç alt/üst sınırı.
-- Ücret, ikramiye, prim, yemek ve yol için ayni/nakdi ayrım ile günlük istisna sınırları (çekirdek katalog tamamlandı); özel sağlık ve BES davranışı.
+- Ücret, ikramiye, prim, yemek, nakit yol, servis ve limitli toplu taşıma kartı/bileti için ayni/nakdi ayrım ile günlük istisna sınırları (tamamlandı); özel sağlık ve BES ortak limit davranışı.
 - 4691/5746 uygun personel, 40 kat sınırı ve sınır üstü normal vergi.
 - 5746 Seri 10 gelir vergisi ile Seri 11 damga vergisinin birbirinden ayrı çalışması.
 - 2 puan/5 puan gibi dönem ve sektör katmanları.
@@ -394,7 +400,9 @@ Her kural testinde şunlar bulunmalı: kural kimliği, yürürlük dönemi, resm
 
 ### Faz 3 — Bordro istisnaları ve kesintiler (başladı)
 
-- Nakit/ayni yemek ve ulaşım ile günlük matrah istisnaları (temel katalog tamamlandı).
+- Nakit/ayni yemek ve ulaşım ile günlük matrah istisnaları (toplu taşıma kartı/bileti dahil temel katalog tamamlandı).
+- Kazanç kodu bazlı doğrulanmış fact ve azami birim tutar sözleşmesi (tamamlandı).
+- Özel sağlık ve BES ortak SGK/vergi limitleri ile net menfaat brütleştirmesi (bekliyor).
 - Fazla çalışma brüt kazanç kodu (tamamlandı); puantajdan zamlı ücret türetme, izin, eksik gün ve saatlik/aylık ücret (bekliyor).
 - İkramiye/prim kodu (tamamlandı); geriye dönük ödeme ve ilgili dönem davranışı (bekliyor).
 - Emekli/SGDP ve özel sigortalılık profilleri.
@@ -421,6 +429,9 @@ Her kural testinde şunlar bulunmalı: kural kimliği, yürürlük dönemi, resm
 - [GİB — 7349 uygulamasına ilişkin açıklama](https://www.gib.gov.tr/mevzuat/kanun/433/ozelge/21336)
 - [GİB — 2026 ücret gelirleri ve yemek/yol istisnaları](https://www.gib.gov.tr/vergi-konulari/1_bireysel/11_ucret_geliri/11)
 - [GİB — yemek bedeli gelir ve damga vergisi özelgesi](https://gib.gov.tr/mevzuat/kanun/438/ozelge/38543)
+- [GİB — 311 Seri No.lu Tebliğ, ulaşım bedeli istisnası](https://www.gib.gov.tr/mevzuat/kanun/433/teblig/6679)
+- [GİB — ulaşım kartı damga vergisi özelgesi](https://gib.gov.tr/mevzuat/kanun/438/ozelge/34273)
+- [GİB — hayat/şahıs sigorta primleri rehberi](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Ffileadmin%2Fbeyannamerehberi%2F2026%2F2026_hayatsahis_sigortaprim.pdf)
 - [GİB — 2026 gelir vergisi tarifesi](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Fyardim-kaynaklar%2Fyararli-bilgiler%2Fgelir-vergisi-tarifeleri%2Fgelir-vergisi-tarifesi-2026.pdf)
 - [GİB — GVK Seri No: 331](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=DUYURU%2FUNIVERSAL%2F2025%2F331_serno_gelverteb_abn.pdf)
 - [GİB — 5746 Seri No: 10](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=DUYURU%2FUNIVERSAL%2F2025%2F10_serno_5746_teb_abn.pdf)
@@ -466,7 +477,7 @@ Verilmiş ürün kararları:
 
 Açık konular:
 
-1. Sonraki yan hak kataloğunda toplu taşıma kartı/bileti, özel sağlık ve BES kodlarının resmi SGK/vergi davranışı ve öncelik sırası.
+1. Özel sağlık ve BES için ortak SGK tavanı, gelir vergisi yıllık durum alanı ve net menfaat brütleştirmesinin veri sözleşmesi.
 2. Yeni config sürümleri için muhasebeci/hukuk onayı, yayınlama ve rollback süreci.
 3. Faz 2 içinde SGK teşvik kataloğu ile 4691/5746 vergi teşviklerinden hangisinin önce uygulanacağı.
 4. JSON hesap sonucundan sonra önceliklendirilecek ilk dış çıktı/adapter.

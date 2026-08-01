@@ -106,9 +106,11 @@ type EarningType struct {
 	IncomeTaxBase       bool                   `json:"income_tax_base,omitempty"`
 	StampTaxBase        bool                   `json:"stamp_tax_base,omitempty"`
 	QuantityUnit        string                 `json:"quantity_unit,omitempty"`
+	MaximumUnitAmount   *money.Money           `json:"maximum_unit_amount,omitempty"`
 	CashPayable         *bool                  `json:"cash_payable,omitempty"`
 	BaseTreatments      *EarningBaseTreatments `json:"base_treatments,omitempty"`
 	EmployerCost        bool                   `json:"employer_cost"`
+	RequiredClaimFacts  []ClaimFactRequirement `json:"required_claim_facts,omitempty"`
 	RuleID              string                 `json:"rule_id"`
 	SourceID            string                 `json:"source_id"`
 	AdditionalSourceIDs []string               `json:"additional_source_ids,omitempty"`
@@ -358,6 +360,9 @@ func (c Config) Validate() error {
 			if earning.CashPayable == nil {
 				problems = append(problems, prefix+".cash_payable is required for schema_version 2")
 			}
+			if earning.MaximumUnitAmount != nil && *earning.MaximumUnitAmount <= 0 {
+				problems = append(problems, prefix+".maximum_unit_amount must be positive")
+			}
 			if earning.BaseTreatments == nil {
 				problems = append(problems, prefix+".base_treatments is required for schema_version 2")
 			} else {
@@ -365,9 +370,10 @@ func (c Config) Validate() error {
 				problems = append(problems, validateEarningBaseTreatment(prefix+".base_treatments.income_tax", earning.BaseTreatments.IncomeTax)...)
 				problems = append(problems, validateEarningBaseTreatment(prefix+".base_treatments.stamp_tax", earning.BaseTreatments.StampTax)...)
 			}
-		} else if earning.BaseTreatments != nil || earning.CashPayable != nil || earning.QuantityUnit != "" {
+		} else if earning.BaseTreatments != nil || earning.CashPayable != nil || earning.QuantityUnit != "" || earning.MaximumUnitAmount != nil || len(earning.RequiredClaimFacts) > 0 {
 			problems = append(problems, prefix+" uses schema_version 2 earning fields")
 		}
+		problems = append(problems, validateClaimFactRequirements(prefix, earning.RequiredClaimFacts)...)
 		if earning.RuleID == "" {
 			problems = append(problems, "earning type "+earning.Code+" requires rule_id")
 		}

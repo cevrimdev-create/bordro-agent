@@ -139,9 +139,10 @@ type EmployeeFacts struct {
 }
 
 type Earning struct {
-	Code     string      `json:"code"`
-	Amount   money.Money `json:"amount"`
-	Quantity int64       `json:"quantity"`
+	Code     string                    `json:"code"`
+	Amount   money.Money               `json:"amount"`
+	Quantity int64                     `json:"quantity"`
+	Facts    map[string]ClaimFactValue `json:"facts,omitempty"`
 }
 
 // IncentiveClaim is a caller-provided, already-reviewed eligibility claim.

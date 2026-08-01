@@ -26,7 +26,7 @@ func TestOpenAPIContractIsValidJSONAndListsRoutes(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatalf("decode OpenAPI contract: %v", err)
 	}
-	if document.OpenAPI != "3.1.0" || document.Info.Version != "0.5.0" {
+	if document.OpenAPI != "3.1.0" || document.Info.Version != "0.6.0" {
 		t.Fatalf("unexpected OpenAPI identity: version=%q api=%q", document.OpenAPI, document.Info.Version)
 	}
 	for _, route := range []string{"/healthz", "/v1/capabilities", "/v1/calculate", "/v1/calculate-batch"} {
@@ -37,6 +37,22 @@ func TestOpenAPIContractIsValidJSONAndListsRoutes(t *testing.T) {
 	for _, schema := range []string{"CalculationInput", "CalculationResult", "EarningLineItem", "EarningCapability", "EarningBaseTreatmentCapability", "BatchCalculationInput", "BatchCalculationResult", "BatchCalculationTotals", "EmployerSupportReconciliationInput", "EmployerSupportReconciliationResult", "CapabilitiesResponse", "ErrorResponse"} {
 		if _, exists := document.Components.Schemas[schema]; !exists {
 			t.Errorf("OpenAPI contract is missing schema %s", schema)
+		}
+	}
+	for schemaName, requiredProperties := range map[string][]string{
+		"Earning":           {"facts"},
+		"EarningCapability": {"maximum_unit_amount", "required_claim_facts"},
+	} {
+		var schema struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		}
+		if err := json.Unmarshal(document.Components.Schemas[schemaName], &schema); err != nil {
+			t.Fatalf("decode OpenAPI schema %s: %v", schemaName, err)
+		}
+		for _, property := range requiredProperties {
+			if _, exists := schema.Properties[property]; !exists {
+				t.Errorf("OpenAPI schema %s is missing property %s", schemaName, property)
+			}
 		}
 	}
 

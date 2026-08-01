@@ -18,7 +18,7 @@ Servis config yüklenirken dosyanın tam byte içeriğinden SHA-256 üretir. Bu 
 
 ## Aktif 2026 paketi
 
-`tr-2026.01.json` değiştirilmeyen ilk pakettir ve iki MYÖ indirimini içerir. `tr-2026.02.json` bunları koruyup 06111’i, `tr-2026.03.json` 2026 asgari ücret desteğini ekler. Aktif `tr-2026.04.json`, önceki kuralları korur ve config şema sürümü 2 ile günlük/saatlik kazanç, nakit/ayni menfaat ve matrah istisnası modelini açar.
+`tr-2026.01.json` değiştirilmeyen ilk pakettir ve iki MYÖ indirimini içerir. `tr-2026.02.json` bunları koruyup 06111’i, `tr-2026.03.json` 2026 asgari ücret desteğini, `tr-2026.04.json` günlük/saatlik kazanç ve matrah istisnası modelini ekler. Aktif `tr-2026.05.json`, kazanç düzeyinde doğrulanmış fact sözleşmesini ve limitli toplu taşıma kartı/bileti menfaatini açar.
 
 ### Kazanç kataloğu
 
@@ -31,12 +31,17 @@ Servis config yüklenirken dosyanın tam byte içeriğinden SHA-256 üretir. Bu 
 | `meal_benefit_in_kind` | çalışılan gün | Hayır | Hariç | Hariç |
 | `transport_allowance_cash` | çalışılan gün | Evet | Tamamı dahil | Tamamı dahil |
 | `transport_service_in_kind` | çalışılan gün | Hayır | Hariç | Hariç |
+| `transport_card_in_kind` | çalışılan gün | Hayır | Hariç | Günlük 158 TL istisna; aşan tutar bu kodda reddedilir |
 
 Nakit yemek istisnası, satır toplamı ile günlük sınır × `quantity` değerinden küçük olanına uygulanır; aşan kısım ilgili matraha girer. 2026 SGK nakit yemek istisnası günlük 158 TL, GVK kapsamındaki gelir vergisi istisnası günlük 300 TL’dir. Gelir vergisinden istisna edilen yemek tutarı damga vergisi matrahına da alınmaz. Dayanaklar [SGK 2026 prime esas kazanç miktarları](https://www.sgk.gov.tr/Content/Post/2e0c9e1a-2cfe-4456-af10-49d3de0c58ba/Prime-Esas-Kazanc-Miktarlari-2026-01-14-10-35-39), [GİB 2026 ücret geliri sayfası](https://www.gib.gov.tr/vergi-konulari/1_bireysel/11_ucret_geliri/11) ve [GİB yemek bedeli damga vergisi özelgesi](https://gib.gov.tr/mevzuat/kanun/438/ozelge/38543) olarak config’te tutulur.
 
 `overtime_pay` için çağıran sistem 4857 m.41 kapsamındaki fazla çalışma/fazla sürelerle çalışma ayrımını ve zam oranını uygulayıp saatlik brüt tutarı hesaplar; motor `amount × quantity` ile bordroya ekler. [ÇSGB 4857 sayılı İş Kanunu](https://www.csgb.gov.tr/Media/crldhi51/4857-say%C4%B1l%C4%B1-i%C5%9F-kanunu.pdf) kural kaynağıdır. Motor henüz puantajdan normal saat ücreti veya zamlı fazla çalışma ücreti türetmez.
 
-İşyerinde ayni sağlanan yemek ve işveren servisinin hesaplanan değeri çalışana nakit ödeme değildir; `gross_total` ve `net_pay` değerini artırmaz, ancak işveren maliyetine girer. Nakit yol yardımı mevcut pakette SGK, gelir ve damga vergisi matrahlarına tam dahil edilir. Doğrudan toplu taşıma kartı/bileti gibi ayrı bir menfaat bu katalogda tanımlı değildir; yeni bir kod resmi SGK ve vergi davranışı birlikte doğrulanmadan nakit yol veya servis koduyla temsil edilmemelidir.
+İşyerinde ayni sağlanan yemek ve işveren servisinin hesaplanan değeri çalışana nakit ödeme değildir; `gross_total` ve `net_pay` değerini artırmaz, ancak işveren maliyetine girer. Nakit yol yardımı mevcut pakette SGK, gelir ve damga vergisi matrahlarına tam dahil edilir.
+
+`transport_card_in_kind`, işveren servis sağlamıyorsa, fiilen çalışılan günlerde yalnız toplu taşıma kullanımına sınırlandırılmış ve belgelendirilmiş kart/bilet menfaatini kabul eder. `amount` indirilebilir KDV hariç günlük değerdir ve 158 TL’yi aşamaz; gerekli dört boolean fact `/v1/capabilities` üzerinden keşfedilir. Gelir vergisinden istisna edilen kısım damga vergisinden de istisnadır. Dayanaklar [GİB 311 Seri No.lu Tebliğ](https://www.gib.gov.tr/mevzuat/kanun/433/teblig/6679), [GİB ulaşım kartı damga vergisi özelgesi](https://gib.gov.tr/mevzuat/kanun/438/ozelge/34273), [GİB 2026 ücret geliri sayfası](https://www.gib.gov.tr/vergi-konulari/1_bireysel/11_ucret_geliri/11) ve SGK’nın ayni yardım açıklamasıdır.
+
+Günlük sınırı aşan kart/bilet kısmı net ücret kabul edilip brütleştirme gerektirdiğinden bu kod sınır üstü tutarı reddeder. Özel sağlık ve BES ise SGK’da birlikte kullanılan aylık asgari ücretin %30’u tavanına, gelir vergisinde %15 aylık/yıllık sınıra ve farklı brütleştirme davranışlarına sahiptir; ortak limit modeli tamamlanmadan bağımsız kazanç kodları olarak açılmaz.
 
 ### Desteklenen işveren SGK indirim ve destekleri
 
@@ -176,12 +181,14 @@ Fact türü yalnız `boolean` veya config’in sınırladığı string `enum` ol
 Kullanıcı request içinde yalnızca config’te tanımlı `code`, birim `amount` ve `quantity` gönderir. Nakit ödeme, vergi/prim matrahı ve işveren maliyeti request’ten değil `earning_types` kuralından okunur. Şema sürümü 2’de her kazanç için şu alanlar zorunludur:
 
 - `quantity_unit`: `payment`, `worked_day` veya `hour`;
+- `maximum_unit_amount`: varsa motorun kabul edeceği azami birim tutar;
 - `cash_payable`: tutarın çalışanın nakit brütüne ve net ödemesine girip girmediği;
 - `employer_cost`: tutarın işveren brüt maliyetine girip girmediği;
 - `base_treatments.sgk`, `.income_tax`, `.stamp_tax`: her matrah için `included`, `excluded` veya `per_unit_exemption`;
-- `exemption_per_unit`: yalnız `per_unit_exemption` kullanıldığında pozitif günlük/saatlik istisna tutarı.
+- `exemption_per_unit`: yalnız `per_unit_exemption` kullanıldığında pozitif günlük/saatlik istisna tutarı;
+- `required_claim_facts`: motorun türetmediği hukuki koşullar için boolean veya sınırlı enum doğrulamaları.
 
-`worked_day` kodlarının miktarı çalışanın `employee.days` değerini aşamaz. `gross_total`, yalnız `cash_payable=true` kazançların toplamıdır. Hesap sonucu her kazanç için `total_amount`, `cash_payable_amount`, `employer_cost_amount`, üç matraha giren/istisna edilen tutar ve kaynak kimliklerini ayrı döndürür.
+`worked_day` kodlarının miktarı çalışanın `employee.days` değerini aşamaz. Birim tutar `maximum_unit_amount` değerini aşarsa ve gerekli fact eksik, yanlış tipli, sağlanmamış veya config dışıysa hesap reddedilir. `gross_total`, yalnız `cash_payable=true` kazançların toplamıdır. Hesap sonucu her kazanç için `total_amount`, `cash_payable_amount`, `employer_cost_amount`, üç matraha giren/istisna edilen tutar ve kaynak kimliklerini ayrı döndürür.
 
 Şema sürümü 1 paketlerindeki `sgk_base`, `income_tax_base` ve `stamp_tax_base` bayrakları yalnız geçmiş paketleri yeniden üretmek için geriye uyumlu okunur. Yeni kazançlar şema sürümü 2 modeliyle yayınlanmalıdır. Bir kodun tüm matrahlarını varsayılan olarak `included` yapmak güvenli değildir; ücret, prim, yemek/yan hak, masraf karşılığı ve özel ödemeler ayrı mevzuat değerlendirmesi gerektirir.
 

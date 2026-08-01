@@ -908,8 +908,14 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 			add("missing_required_fact", field+".code", "kazanç kodu zorunludur")
 		} else if earningRule, exists := e.config.EarningType(earning.Code); !exists {
 			add("unknown_earning_code", field+".code", "kazanç kodu config içinde tanımlı değil")
-		} else if earningRule.EffectiveQuantityUnit() == rules.EarningQuantityUnitWorkedDay && earning.Quantity > int64(in.Employee.Days) {
-			add("invalid_range", field+".quantity", "worked_day miktarı employee.days değerini aşamaz")
+		} else {
+			if earningRule.EffectiveQuantityUnit() == rules.EarningQuantityUnitWorkedDay && earning.Quantity > int64(in.Employee.Days) {
+				add("invalid_range", field+".quantity", "worked_day miktarı employee.days değerini aşamaz")
+			}
+			if earningRule.MaximumUnitAmount != nil && earning.Amount > *earningRule.MaximumUnitAmount {
+				add("earning_unit_amount_exceeds_limit", field+".amount", "kazanç birim tutarı config üst sınırını aşıyor")
+			}
+			validateEarningFacts(earning, earningRule, field, add)
 		}
 		if earning.Amount < 0 {
 			add("invalid_amount", field+".amount", "kazanç tutarı negatif olamaz")
@@ -924,6 +930,15 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 		return validation
 	}
 	return nil
+}
+
+func validateEarningFacts(earning domain.Earning, rule rules.EarningType, field string, add func(string, string, string)) {
+	validateClaimFacts(earning.Facts, rule.RequiredClaimFacts, field, add, claimFactIssueCodes{
+		missing:     "missing_earning_fact",
+		invalidType: "invalid_earning_fact_type",
+		unsatisfied: "earning_fact_not_satisfied",
+		unknown:     "unknown_earning_fact",
+	})
 }
 
 func validateIncentiveClaimFacts(claim domain.IncentiveClaim, incentive rules.IncentiveRule, field string, add func(string, string, string)) {

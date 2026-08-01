@@ -31,13 +31,13 @@ Stateless, config-driven Türkiye bordro hesaplama servisi.
 Önce config’i doğrula:
 
 ```bash
-go run ./cmd/bordro-api -config config/tr-2026.04.json -validate-config
+go run ./cmd/bordro-api -config config/tr-2026.05.json -validate-config
 ```
 
 API’yi başlat:
 
 ```bash
-go run ./cmd/bordro-api -config config/tr-2026.04.json -addr :8080
+go run ./cmd/bordro-api -config config/tr-2026.05.json -addr :8080
 ```
 
 Servis `POST /v1/calculate`, `POST /v1/calculate-batch`, `GET /v1/capabilities` ve `GET /healthz` endpoint’lerini açar.
@@ -50,7 +50,7 @@ Makine-okunabilir HTTP sözleşmesi [`api/openapi.json`](api/openapi.json) için
 curl -sS http://localhost:8080/v1/capabilities
 ```
 
-Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Her kazanç için miktar birimi, nakit ödenip ödenmediği, işveren maliyetine girip girmediği ve SGK/GV/damga matrah davranışları ilan edilir. Teşviklerde hedef işveren prim bileşenleri `applies_to`, gerekli doğrulanmış uygunluk girdileri `required_claim_facts`, kural/kaynak kimlikleri ise `rule_id` ve `source_ids` içinde gösterilir. Sabit puan indirimlerinde `rate` bulunur; kalan bakiye desteğinde oran alanı dönmez. İşyeri bazlı krediler `employer_supports` altında birim ve `unit_amount` bilgisiyle ilan edilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
+Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Her kazanç için miktar birimi, varsa kabul edilen azami birim tutar, nakit ödenip ödenmediği, işveren maliyetine girip girmediği, SGK/GV/damga matrah davranışları ve gerekli doğrulanmış `required_claim_facts` ilan edilir. Teşviklerde hedef işveren prim bileşenleri `applies_to`, gerekli doğrulanmış uygunluk girdileri `required_claim_facts`, kural/kaynak kimlikleri ise `rule_id` ve `source_ids` içinde gösterilir. Sabit puan indirimlerinde `rate` bulunur; kalan bakiye desteğinde oran alanı dönmez. İşyeri bazlı krediler `employer_supports` altında birim ve `unit_amount` bilgisiyle ilan edilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
 
 ## Render deploy
 
@@ -67,7 +67,7 @@ curl -sS http://localhost:8080/v1/calculate \
   -H 'Content-Type: application/json' \
   -d '{
     "profile_id": "tr-private-4a",
-    "rule_set_version": "tr-2026.04",
+    "rule_set_version": "tr-2026.05",
     "period": "2026-07",
     "payment_date": "2026-07-31",
     "company": {
@@ -99,9 +99,27 @@ curl -sS http://localhost:8080/v1/calculate \
 
 `earnings` içinde vergi veya SGK bayrağı gönderilmez. Bu sınıflandırmayı muhasebecinin yönettiği config içindeki `earning_types` belirler. Kullanıcı yalnızca kod, birim tutar ve miktarı gönderir; motor `amount × quantity` hesaplar. Miktarın `payment`, `worked_day` veya `hour` olduğu `/v1/capabilities` yanıtındaki `quantity_unit` alanından keşfedilir. `worked_day` miktarı `employee.days` değerini aşamaz.
 
-Aktif `tr-2026.04` paketi `base_salary`, `gross_bonus`, `overtime_pay`, `meal_allowance_cash`, `meal_benefit_in_kind`, `transport_allowance_cash` ve `transport_service_in_kind` kodlarını destekler. `overtime_pay` için `amount`, çağıran sistemin 4857 kapsamındaki çalışma türünü ve zam oranını dikkate alarak önceden hesapladığı saatlik brüt fazla çalışma tutarıdır; motor puantajdan ücret türetmez.
+Aktif `tr-2026.05` paketi `base_salary`, `gross_bonus`, `overtime_pay`, `meal_allowance_cash`, `meal_benefit_in_kind`, `transport_allowance_cash`, `transport_service_in_kind` ve `transport_card_in_kind` kodlarını destekler. `overtime_pay` için `amount`, çağıran sistemin 4857 kapsamındaki çalışma türünü ve zam oranını dikkate alarak önceden hesapladığı saatlik brüt fazla çalışma tutarıdır; motor puantajdan ücret türetmez.
 
 Nakit yemek yardımında SGK istisnası çalışılan gün başına 158 TL, gelir ve damga vergisi istisnası gün başına 300 TL’dir; aşan kısımlar ilgili matraha girer. İşyerinde ayni sağlanan yemek ile işveren servisinin tutarı net ödemeyi ve vergi/prim matrahlarını artırmaz, fakat işveren maliyetine eklenir. Nakit yol yardımı mevcut pakette tüm matrahlara dahildir. Sonuçtaki `gross_total` yalnız nakit ödenecek kazançların toplamıdır; her satırın nakit tutarı, işveren maliyeti, matraha giren ve istisna edilen bölümleri `earnings` kırılımında ayrı gösterilir. Satırdaki SGK matrahı dönem alt/üst sınırından, gelir/damga tutarları ise dönem düzeyindeki çalışan primi ve asgari ücret istisnalarından önceki sınıflandırma tutarlarıdır; nihai değerler `bases` altında yer alır.
+
+Toplu taşıma kartı/bileti için KDV hariç günlük tutar en fazla 158 TL olabilir. İşveren servis sağlamadığını, kullanımın toplu taşımayla sınırlandığını, harcamanın belgelendirildiğini ve tutarın indirilebilir KDV’yi içermediğini `facts` içinde doğrular:
+
+```json
+{
+  "code": "transport_card_in_kind",
+  "amount": "158.00",
+  "quantity": 20,
+  "facts": {
+    "employer_transport_service_not_provided": true,
+    "public_transport_use_restricted": true,
+    "expense_documented": true,
+    "amount_excludes_deductible_vat": true
+  }
+}
+```
+
+Kart/bilet menfaati bu sınırlar içinde nakit ve vergi/prim matrahı değildir, ancak işveren maliyetine girer. Günlük 158 TL üzeri GİB uygulamasında net ücret ve brütleştirme gerektirdiğinden mevcut motor `earning_unit_amount_exceeds_limit` ile reddeder. Özel sağlık ve BES de ortak SGK tavanı ile şartlı gelir vergisi/brütleştirme modeli tamamlanana kadar desteklenen kodlar arasında değildir.
 
 JSON çağrılarında hukuki veya hesap durumunu belirleyen sıfır değerli alanlar açıkça gönderilmelidir. Örneğin `company.manufacturing: false`, `employee.retired_or_sgdp: false`, `prior_state.as_of_period: ""` ve başlangıç kümülatif matrahları istekten çıkarılırsa motor bunları varsaymaz; `missing_required_fact` hatası döndürür. Aynı şekilde sıfır tutarlı bir kazanç gönderilecekse `amount: "0.00"` açıkça bulunmalıdır.
 

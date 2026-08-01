@@ -173,6 +173,26 @@ func TestLoadSchema2EarningCatalog(t *testing.T) {
 	}
 }
 
+func TestLoadTransportCardEarningContract(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.05.json"))
+	if err != nil {
+		t.Fatalf("load transport card config: %v", err)
+	}
+	transport, exists := config.EarningType("transport_card_in_kind")
+	if !exists {
+		t.Fatal("transport_card_in_kind not found")
+	}
+	if transport.MaximumUnitAmount == nil || transport.MaximumUnitAmount.String() != "158.00" {
+		t.Fatalf("unexpected transport maximum: %#v", transport.MaximumUnitAmount)
+	}
+	if len(transport.RequiredClaimFacts) != 4 || transport.RequiredClaimFacts[0].Code != "employer_transport_service_not_provided" {
+		t.Fatalf("unexpected transport facts: %#v", transport.RequiredClaimFacts)
+	}
+	if got := transport.BaseTreatment(EarningBaseIncomeTax); got.Kind != EarningBaseTreatmentPerUnitExemption || got.ExemptionPerUnit.String() != "158.00" {
+		t.Fatalf("unexpected transport income-tax treatment: %#v", got)
+	}
+}
+
 func TestValidateSchema2EarningTreatments(t *testing.T) {
 	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.04.json"))
 	if err != nil {
@@ -216,6 +236,16 @@ func TestValidateSchema2EarningTreatments(t *testing.T) {
 		invalid.EarningTypes = append([]EarningType(nil), config.EarningTypes...)
 		invalid.EarningTypes[1].SGKBase = true
 		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "uses schema_version 1 base flags") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+
+	t.Run("maximum unit amount must be positive", func(t *testing.T) {
+		invalid := config
+		invalid.EarningTypes = append([]EarningType(nil), config.EarningTypes...)
+		zero := money.Money(0)
+		invalid.EarningTypes[1].MaximumUnitAmount = &zero
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "maximum_unit_amount must be positive") {
 			t.Fatalf("unexpected validation error: %v", err)
 		}
 	})
