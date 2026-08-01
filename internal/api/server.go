@@ -80,6 +80,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /v1/capabilities", s.capabilities)
 	mux.HandleFunc("POST /v1/calculate", s.calculate)
+	mux.HandleFunc("POST /v1/calculate-batch", s.calculateBatch)
 	return noStoreHeaders(mux)
 }
 
@@ -202,6 +203,40 @@ func (s *Server) calculate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "calculation_error", "bordro hesabı yapılamadı", nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) calculateBatch(w http.ResponseWriter, r *http.Request) {
+	if !ValidateContentType(r) {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type application/json olmalıdır", nil)
+		return
+	}
+	var input domain.BatchCalculationInput
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", err.Error(), nil)
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		writeError(w, http.StatusBadRequest, "invalid_json", "request body tek bir JSON nesnesi olmalıdır", nil)
+		return
+	}
+
+	result, err := s.calculator.CalculateBatch(r.Context(), input)
+	if err != nil {
+		var validation *engine.ValidationError
+		if errors.As(err, &validation) {
+			writeError(w, http.StatusUnprocessableEntity, "validation_error", "batch girdi doğrulaması başarısız", validation.Issues)
+			return
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "calculation_error", "toplu bordro hesabı yapılamadı", nil)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)

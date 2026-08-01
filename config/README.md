@@ -99,6 +99,8 @@ Bu kurallar tek personel bordrosundan güvenle türetilemeyecek işyeri toplamla
 
 Motor desteği prim teşviklerinden sonra ayrı kredi olarak hesaplar, `employer_supports` listesinde gün/birim/tutar kırılımıyla döndürür ve `employer_costs.total_employer_cost` değerinden düşer. Kanundaki kesin formül nedeniyle 30 gün sonucu `30 × 42,33 = 1.269,90 TL`’dir. SGK özetindeki “aylık 1.270 TL” ifadesi tam liraya yuvarlatılmış gösterimdir; hesap motoru günlük kanun tutarına 10 kuruş eklemez. [SGK güncel destek sayfası](https://www.sgk.gov.tr/Content/Post/c52f99f0-da6c-4029-9b9a-a0d6f96a6a42/Guncel-Sigorta-Primi-Tesvik-Destek-ve-Indirimleri-2026-01-12-03-04-11) ve [7573 sayılı Kanun metni](https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/bdf52380-b42e-40d5-b616-97b8bdbeaccd.htm) kural paketinde kaynak olarak tutulur.
 
+Tekil `/v1/calculate` çağrısı, tahsisin işyeri toplamıyla eşleştiğine ilişkin doğrulanmış fact’i kabul eder ancak diğer çalışanları göremediği için toplamı yeniden hesaplayamaz. `/v1/calculate-batch` aynı işyeri ve dönemdeki tüm tahsisleri `employer_support_reconciliations[].workplace_eligible_premium_days` ile birebir karşılaştırır. Config desteği kullanan işyeri entegrasyonlarında mümkün olduğunda batch akışı tercih edilmelidir.
+
 ## Genel işveren prim bileşeni teşvik modeli
 
 Mevcut 2/5 puan kuralları geriye uyumlu `employer_long_term_rate_reduction` türünü kullanır ve otomatik olarak yalnız `employer_long_term` bileşenini hedefler. Yeni bir mevzuat kuralı bir veya birden fazla işveren prim bileşenini azaltıyorsa aşağıdaki genel tür kullanılabilir:

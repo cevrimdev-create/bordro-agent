@@ -26,15 +26,15 @@ func TestOpenAPIContractIsValidJSONAndListsRoutes(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatalf("decode OpenAPI contract: %v", err)
 	}
-	if document.OpenAPI != "3.1.0" || document.Info.Version != "0.3.0" {
+	if document.OpenAPI != "3.1.0" || document.Info.Version != "0.4.0" {
 		t.Fatalf("unexpected OpenAPI identity: version=%q api=%q", document.OpenAPI, document.Info.Version)
 	}
-	for _, route := range []string{"/healthz", "/v1/capabilities", "/v1/calculate"} {
+	for _, route := range []string{"/healthz", "/v1/capabilities", "/v1/calculate", "/v1/calculate-batch"} {
 		if _, exists := document.Paths[route]; !exists {
 			t.Errorf("OpenAPI contract is missing route %s", route)
 		}
 	}
-	for _, schema := range []string{"CalculationInput", "CalculationResult", "CapabilitiesResponse", "ErrorResponse"} {
+	for _, schema := range []string{"CalculationInput", "CalculationResult", "BatchCalculationInput", "BatchCalculationResult", "BatchCalculationTotals", "EmployerSupportReconciliationInput", "EmployerSupportReconciliationResult", "CapabilitiesResponse", "ErrorResponse"} {
 		if _, exists := document.Components.Schemas[schema]; !exists {
 			t.Errorf("OpenAPI contract is missing schema %s", schema)
 		}

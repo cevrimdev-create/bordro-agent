@@ -38,9 +38,9 @@ API’yi başlat:
 go run ./cmd/bordro-api -config config/tr-2026.03.json -addr :8080
 ```
 
-Servis `POST /v1/calculate`, `GET /v1/capabilities` ve `GET /healthz` endpoint’lerini açar.
+Servis `POST /v1/calculate`, `POST /v1/calculate-batch`, `GET /v1/capabilities` ve `GET /healthz` endpoint’lerini açar.
 
-Makine-okunabilir HTTP sözleşmesi [`api/openapi.json`](api/openapi.json) içindedir. OpenAPI dosyası mevcut tek çalışan hesap endpoint’ini, capabilities/health yanıtlarını, strict request alanlarını ve hata modellerini tanımlar.
+Makine-okunabilir HTTP sözleşmesi [`api/openapi.json`](api/openapi.json) içindedir. OpenAPI dosyası tek çalışan ve işyeri-dönem batch hesap endpoint’lerini, capabilities/health yanıtlarını, strict request alanlarını ve hata modellerini tanımlar.
 
 ## Aktif kural paketini keşfetme
 
@@ -140,9 +140,32 @@ Teşvik uygulanırsa sonuçta her fayda ayrı bir `employer_incentives` kalemi o
 
 Motor `allocated_eligible_premium_days × 42,33 TL` hesaplar, desteği `employer_supports` kırılımında gösterir ve işveren toplam maliyetinden düşer. Tahsis edilen gün 1 ile `employee.days` arasında olmalıdır. Motor 2025 aynı ay eşiğini, işyeri çalışan tabanını veya işyeri toplam uygun gününü personel maaşından türetmez; bunların uzlaştırılması çağıran sistemin sorumluluğudur.
 
+## Toplu hesaplama ve işyeri mutabakatı
+
+`POST /v1/calculate-batch`, aynı işyerinin aynı bordro dönemindeki en fazla 500 çalışanını tek stateless istekte hesaplar. İstek, çağıranın verdiği ve servisin yalnızca yanıtta geri yansıttığı opaque bir `workplace_id` taşır. `calculations` dizisinin her elemanı `/v1/calculate` ile aynı `CalculationInput` sözleşmesini kullanır. Tüm elemanların `profile_id`, `rule_set_version`, `period`, `payment_date` ve `company` değerleri aynı, `employee.opaque_id` değerleri benzersiz olmalıdır.
+
+Çalışanlardan en az birine işyeri düzeyinde destek tahsis edildiğinde tam batch isteği, `calculations` dizisine ek olarak destek kodu başına şu mutabakat bölümünü de gönderir:
+
+```json
+{
+  "workplace_id": "workplace-opaque-123",
+  "employer_support_reconciliations": [
+    {
+      "code": "minimum_wage_support_2026",
+      "workplace_eligible_premium_days": 45,
+      "complete_allocation_confirmed": true
+    }
+  ]
+}
+```
+
+Yukarıdaki `45`, işyeri uygunluk sürecinin dışarıda belirlediği kesin toplamdır. Batch içindeki çalışan claim’lerinde tahsis edilen günlerin toplamı da tam `45` olmalıdır. Motor eşleşmeyi doğrular ve yanıtta `unit_amount`, toplam `amount`, kural/kaynak kimliği ve `reconciled: true` içeren `employer_support_reconciliations` kırılımını döndürür. Yanıtın `totals` alanı ayrıca işyeri düzeyinde brüt, çalışan kesintisi, vergi, net, nihai işveren maliyeti, teşvik ve destek toplamlarını verir; `employer_cost_total` teşvik ve destekler düşüldükten sonraki maliyettir.
+
+Mutabakat eksikse, onaylanmamışsa veya toplamlar farklıysa endpoint `422 validation_error` döndürür; kısmi çalışan sonuçları dönmez. Destek kullanılmayan batch istekleri `employer_support_reconciliations: []` gönderebilir. Servis batch’i veya sonuçlarını saklamaz.
+
 ## Stateless sınırı
 
-Servis config’i bellekte okur; çalışan verisini, istek gövdesini veya `prior_state` değerini kalıcı olarak yazmaz. Kümülatif gelir vergisi matrahını ve asgari ücret istisnası matrahını saklama, sonraki çağrıda `prior_state` olarak geri gönderme görevi çağıran sisteme aittir. `as_of_period` dolu olan sonraki dönem isteklerinde iki kümülatif alan da gönderilmelidir.
+Servis config’i bellekte okur; çalışan verisini, batch içeriğini, istek gövdesini veya `prior_state` değerini kalıcı olarak yazmaz. Kümülatif gelir vergisi matrahını ve asgari ücret istisnası matrahını saklama, sonraki çağrıda `prior_state` olarak geri gönderme görevi çağıran sisteme aittir. `as_of_period` dolu olan sonraki dönem isteklerinde iki kümülatif alan da gönderilmelidir.
 
 Config sürümleri değiştirilemez release artefaktları gibi ele alınmalıdır. Servis yüklenen dosyanın tam byte içeriğinden SHA-256 üretir ve bunu `rule_set_sha256` olarak health, capabilities ve hesap sonucunda döndürür. Geçmiş bordroyu yeniden üretmek için çağıran sistem kullanılan config sürümünü, `rule_set_sha256` değerini, input’u ve sonucu kendi tarafında saklamalıdır.
 

@@ -393,6 +393,127 @@ func TestCalculateEndpointStillRejectsUnknownJSONFields(t *testing.T) {
 	}
 }
 
+func TestCalculateBatchEndpointReconcilesWorkplaceSupport(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.03.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	input := batchAPIInput(config, 45)
+	body, err := json.Marshal(input)
+	if err != nil {
+		t.Fatalf("marshal input: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodPost, "/v1/calculate-batch", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var result domain.BatchCalculationResult
+	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if result.WorkplaceID != "workplace-batch-api-1" || result.CalculationCount != 2 || len(result.EmployerSupportReconciliations) != 1 || result.EmployerSupportReconciliations[0].Amount.String() != "1904.85" {
+		t.Fatalf("unexpected batch result: %#v", result)
+	}
+	if result.Totals.GrossTotal.String() != "49545.00" || result.Totals.EmployerSupportsTotal.String() != "1904.85" {
+		t.Fatalf("unexpected batch totals: %#v", result.Totals)
+	}
+	if recorder.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("expected no-store cache header")
+	}
+}
+
+func TestCalculateBatchEndpointRejectsAllocationMismatch(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.03.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	body, err := json.Marshal(batchAPIInput(config, 44))
+	if err != nil {
+		t.Fatalf("marshal input: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodPost, "/v1/calculate-batch", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusUnprocessableEntity || !strings.Contains(recorder.Body.String(), "employer_support_allocation_mismatch") {
+		t.Fatalf("unexpected response: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestCalculateBatchEndpointRejectsUnknownJSONFields(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.03.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodPost, "/v1/calculate-batch", strings.NewReader(`{"calculations":[],"unknown":true}`))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "unknown field") {
+		t.Fatalf("unexpected response: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func batchAPIInput(config rules.Config, workplaceDays int) domain.BatchCalculationInput {
+	makeCalculation := func(employeeID string, days, allocatedDays int, salary string) domain.CalculationInput {
+		amount, _ := money.Parse(salary)
+		return domain.CalculationInput{
+			ProfileID:      config.ProfileID,
+			RuleSetVersion: config.RuleSetVersion,
+			Period:         "2026-07",
+			PaymentDate:    "2026-07-31",
+			Company:        domain.CompanyFacts{Sector: "other", Manufacturing: false},
+			Employee: domain.EmployeeFacts{
+				OpaqueID:         employeeID,
+				InsuranceProfile: "4a",
+				Days:             days,
+				Hours:            days * 75 / 10,
+				RetiredOrSGDP:    false,
+			},
+			Earnings: []domain.Earning{{Code: "base_salary", Amount: amount, Quantity: 1}},
+			EmployerSupports: []domain.EmployerSupportClaim{{
+				Code:                         "minimum_wage_support_2026",
+				EligibilityConfirmed:         true,
+				AllocatedEligiblePremiumDays: allocatedDays,
+				Facts: map[string]domain.ClaimFactValue{
+					"eligibility_basis": domain.EnumClaimFact("existing_standard_1300"),
+					"allocated_days_reconciled_with_workplace_total": domain.BooleanClaimFact(true),
+					"not_5335_public_entity":                         domain.BooleanClaimFact(true),
+					"declaration_submitted_on_time":                  domain.BooleanClaimFact(true),
+					"premiums_paid_on_time":                          domain.BooleanClaimFact(true),
+					"sgk_debt_status":                                domain.EnumClaimFact("clear"),
+					"minimum_employee_count_condition_satisfied":     domain.BooleanClaimFact(true),
+					"no_unregistered_employment_finding":             domain.BooleanClaimFact(true),
+					"no_fake_insured_finding":                        domain.BooleanClaimFact(true),
+					"earnings_understatement_status":                 domain.EnumClaimFact("none"),
+				},
+			}},
+			PriorState: domain.PriorState{Year: 2026},
+		}
+	}
+	return domain.BatchCalculationInput{
+		WorkplaceID: "workplace-batch-api-1",
+		Calculations: []domain.CalculationInput{
+			makeCalculation("employee-batch-api-1", 30, 30, "33030.00"),
+			makeCalculation("employee-batch-api-2", 15, 15, "16515.00"),
+		},
+		EmployerSupportReconciliations: []domain.EmployerSupportReconciliationInput{{
+			Code:                         "minimum_wage_support_2026",
+			WorkplaceEligiblePremiumDays: workplaceDays,
+			CompleteAllocationConfirmed:  true,
+		}},
+	}
+}
+
 func TestValidateContentType(t *testing.T) {
 	for _, test := range []struct {
 		name        string

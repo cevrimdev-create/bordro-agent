@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -14,7 +15,10 @@ import (
 
 type Calculator interface {
 	Calculate(context.Context, domain.CalculationInput) (domain.CalculationResult, error)
+	CalculateBatch(context.Context, domain.BatchCalculationInput) (domain.BatchCalculationResult, error)
 }
+
+const maxBatchCalculations = 500
 
 type Engine struct {
 	config rules.Config
@@ -443,6 +447,230 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 	}
 
 	return result, nil
+}
+
+// CalculateBatch validates the complete workplace-period allocation before it
+// calculates any employee. A validation failure therefore never returns a
+// partially calculated batch.
+func (e *Engine) CalculateBatch(ctx context.Context, in domain.BatchCalculationInput) (domain.BatchCalculationResult, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.BatchCalculationResult{}, err
+	}
+	if err := e.validateBatchInput(in); err != nil {
+		return domain.BatchCalculationResult{}, err
+	}
+
+	results := make([]domain.CalculationResult, 0, len(in.Calculations))
+	var totals domain.BatchCalculationTotals
+	for _, calculation := range in.Calculations {
+		if err := ctx.Err(); err != nil {
+			return domain.BatchCalculationResult{}, err
+		}
+		result, err := e.Calculate(ctx, calculation)
+		if err != nil {
+			return domain.BatchCalculationResult{}, err
+		}
+		if err := accumulateBatchTotals(&totals, result); err != nil {
+			return domain.BatchCalculationResult{}, err
+		}
+		results = append(results, result)
+	}
+
+	reconciliations := make([]domain.EmployerSupportReconciliationResult, 0, len(in.EmployerSupportReconciliations))
+	for _, requested := range in.EmployerSupportReconciliations {
+		support, _ := e.config.EmployerSupport(requested.Code)
+		amount, err := support.UnitAmount.MulIntChecked(int64(requested.WorkplaceEligiblePremiumDays))
+		if err != nil {
+			return domain.BatchCalculationResult{}, fmt.Errorf("employer support reconciliation %s: %w", requested.Code, err)
+		}
+		reconciliations = append(reconciliations, domain.EmployerSupportReconciliationResult{
+			Code:                         requested.Code,
+			WorkplaceEligiblePremiumDays: requested.WorkplaceEligiblePremiumDays,
+			AllocatedEligiblePremiumDays: requested.WorkplaceEligiblePremiumDays,
+			UnitAmount:                   support.UnitAmount,
+			Amount:                       amount,
+			Reconciled:                   true,
+			RuleID:                       support.RuleID,
+			SourceID:                     support.SourceID,
+		})
+	}
+
+	return domain.BatchCalculationResult{
+		WorkplaceID:                    in.WorkplaceID,
+		ProfileID:                      e.config.ProfileID,
+		RuleSetVersion:                 e.config.RuleSetVersion,
+		RuleSetSHA256:                  e.config.ArtifactSHA256,
+		Period:                         in.Calculations[0].Period,
+		CalculationCount:               len(results),
+		Totals:                         totals,
+		Calculations:                   results,
+		EmployerSupportReconciliations: reconciliations,
+	}, nil
+}
+
+func accumulateBatchTotals(totals *domain.BatchCalculationTotals, result domain.CalculationResult) error {
+	add := func(target *money.Money, value money.Money, field string) error {
+		total, err := target.AddChecked(value)
+		if err != nil {
+			return &ValidationError{Issues: []Issue{{
+				Code:    "batch_total_out_of_range",
+				Field:   "totals." + field,
+				Message: "batch toplamı desteklenen para aralığını aşıyor",
+			}}}
+		}
+		*target = total
+		return nil
+	}
+	if err := add(&totals.GrossTotal, result.GrossTotal, "gross_total"); err != nil {
+		return err
+	}
+	if err := add(&totals.NetPayTotal, result.NetPay, "net_pay_total"); err != nil {
+		return err
+	}
+	for _, item := range result.EmployeeDeductions {
+		if err := add(&totals.EmployeeDeductionsTotal, item.Amount, "employee_deductions_total"); err != nil {
+			return err
+		}
+	}
+	for _, item := range result.Taxes {
+		if err := add(&totals.TaxesTotal, item.Amount, "taxes_total"); err != nil {
+			return err
+		}
+	}
+	for _, item := range result.EmployerCosts {
+		if item.Code == "total_employer_cost" {
+			if err := add(&totals.EmployerCostTotal, item.Amount, "employer_cost_total"); err != nil {
+				return err
+			}
+		}
+	}
+	for _, item := range result.EmployerIncentives {
+		if err := add(&totals.EmployerIncentivesTotal, item.Amount, "employer_incentives_total"); err != nil {
+			return err
+		}
+	}
+	for _, item := range result.EmployerSupports {
+		if err := add(&totals.EmployerSupportsTotal, item.Amount, "employer_supports_total"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) validateBatchInput(in domain.BatchCalculationInput) error {
+	validation := &ValidationError{}
+	add := func(code, field, message string) {
+		validation.Issues = append(validation.Issues, Issue{Code: code, Field: field, Message: message})
+	}
+	if strings.TrimSpace(in.WorkplaceID) == "" {
+		add("missing_required_fact", "workplace_id", "opaque işyeri kimliği zorunludur")
+	}
+	if in.EmployerSupportReconciliations == nil {
+		add("missing_required_fact", "employer_support_reconciliations", "işveren desteği kullanılmasa da mutabakat dizisi açıkça gönderilmelidir")
+	}
+	if len(in.Calculations) == 0 {
+		add("missing_required_fact", "calculations", "en az bir çalışan hesabı zorunludur")
+		return validation
+	}
+	if len(in.Calculations) > maxBatchCalculations {
+		add("batch_too_large", "calculations", "bir batch isteği en fazla 500 çalışan hesabı içerebilir")
+	}
+
+	first := in.Calculations[0]
+	seenEmployees := make(map[string]int, len(in.Calculations))
+	allocatedDays := make(map[string]int)
+	for index, calculation := range in.Calculations {
+		if err := e.validateInput(calculation); err != nil {
+			var inputValidation *ValidationError
+			if errors.As(err, &inputValidation) {
+				for _, issue := range inputValidation.Issues {
+					add(issue.Code, fmt.Sprintf("calculations[%d].%s", index, issue.Field), issue.Message)
+				}
+			}
+		}
+		prefix := fmt.Sprintf("calculations[%d]", index)
+		if index > 0 {
+			if calculation.ProfileID != first.ProfileID {
+				add("batch_cohort_mismatch", prefix+".profile_id", "batch içindeki tüm hesaplar aynı profile_id değerini kullanmalıdır")
+			}
+			if calculation.RuleSetVersion != first.RuleSetVersion {
+				add("batch_cohort_mismatch", prefix+".rule_set_version", "batch içindeki tüm hesaplar aynı rule_set_version değerini kullanmalıdır")
+			}
+			if calculation.Period != first.Period {
+				add("batch_cohort_mismatch", prefix+".period", "batch içindeki tüm hesaplar aynı period değerini kullanmalıdır")
+			}
+			if calculation.PaymentDate != first.PaymentDate {
+				add("batch_cohort_mismatch", prefix+".payment_date", "batch içindeki tüm hesaplar aynı payment_date değerini kullanmalıdır")
+			}
+			if calculation.Company != first.Company {
+				add("batch_cohort_mismatch", prefix+".company", "batch içindeki tüm hesaplar aynı işyeri gerçeklerini kullanmalıdır")
+			}
+		}
+		if previous, duplicate := seenEmployees[calculation.Employee.OpaqueID]; calculation.Employee.OpaqueID != "" && duplicate {
+			add("duplicate_employee", prefix+".employee.opaque_id", fmt.Sprintf("çalışan kimliği calculations[%d] içinde zaten kullanıldı", previous))
+		} else if calculation.Employee.OpaqueID != "" {
+			seenEmployees[calculation.Employee.OpaqueID] = index
+		}
+		for _, claim := range calculation.EmployerSupports {
+			if claim.AllocatedEligiblePremiumDays >= 1 && claim.AllocatedEligiblePremiumDays <= 30 && claim.AllocatedEligiblePremiumDays <= calculation.Employee.Days {
+				allocatedDays[claim.Code] += claim.AllocatedEligiblePremiumDays
+			}
+		}
+	}
+
+	seenReconciliations := make(map[string]struct{}, len(in.EmployerSupportReconciliations))
+	for index, reconciliation := range in.EmployerSupportReconciliations {
+		field := fmt.Sprintf("employer_support_reconciliations[%d]", index)
+		if reconciliation.Code == "" {
+			add("missing_required_fact", field+".code", "işveren desteği kodu zorunludur")
+			continue
+		}
+		if _, duplicate := seenReconciliations[reconciliation.Code]; duplicate {
+			add("duplicate_employer_support_reconciliation", field+".code", "aynı işveren desteği mutabakatı yalnızca bir kez gönderilebilir")
+			continue
+		}
+		seenReconciliations[reconciliation.Code] = struct{}{}
+		support, exists := e.config.EmployerSupport(reconciliation.Code)
+		if !exists {
+			add("unknown_employer_support_code", field+".code", "işveren desteği kodu config içinde tanımlı değil")
+			continue
+		}
+		if !reconciliation.CompleteAllocationConfirmed {
+			add("employer_support_reconciliation_not_confirmed", field+".complete_allocation_confirmed", "işyeri uygun günlerinin eksiksiz tahsis edildiği çağıran sistem tarafından doğrulanmalıdır")
+		}
+		if reconciliation.WorkplaceEligiblePremiumDays < 1 {
+			add("invalid_range", field+".workplace_eligible_premium_days", "işyeri uygun prim günü pozitif olmalıdır")
+		}
+		if !rulePeriodSupported(support.ValidFrom, support.ValidTo, first.Period) {
+			add("employer_support_not_valid_for_period", field+".code", "işveren desteği batch dönemi için yürürlükte değil")
+		}
+		if allocatedDays[reconciliation.Code] != reconciliation.WorkplaceEligiblePremiumDays {
+			add(
+				"employer_support_allocation_mismatch",
+				field+".workplace_eligible_premium_days",
+				fmt.Sprintf("işyeri uygun gün toplamı %d, çalışanlara tahsis edilen toplam %d", reconciliation.WorkplaceEligiblePremiumDays, allocatedDays[reconciliation.Code]),
+			)
+		}
+	}
+	allocatedCodes := make([]string, 0, len(allocatedDays))
+	for code := range allocatedDays {
+		allocatedCodes = append(allocatedCodes, code)
+	}
+	sort.Strings(allocatedCodes)
+	for _, code := range allocatedCodes {
+		days := allocatedDays[code]
+		if code == "" || days <= 0 {
+			continue
+		}
+		if _, exists := seenReconciliations[code]; !exists {
+			add("missing_employer_support_reconciliation", "employer_support_reconciliations", "çalışanlara tahsis edilen "+code+" desteği için işyeri toplamı zorunludur")
+		}
+	}
+
+	if len(validation.Issues) > 0 {
+		return validation
+	}
+	return nil
 }
 
 func (e *Engine) validateInput(in domain.CalculationInput) error {

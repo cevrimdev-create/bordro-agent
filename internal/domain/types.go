@@ -23,6 +23,23 @@ type CalculationInput struct {
 	jsonPresence     *calculationInputJSONPresence
 }
 
+// BatchCalculationInput groups a complete workplace-period calculation set.
+// It remains stateless: all employee inputs and workplace-level reconciliation
+// totals are supplied by the caller on every request.
+type BatchCalculationInput struct {
+	WorkplaceID                    string                               `json:"workplace_id"`
+	Calculations                   []CalculationInput                   `json:"calculations"`
+	EmployerSupportReconciliations []EmployerSupportReconciliationInput `json:"employer_support_reconciliations"`
+}
+
+// EmployerSupportReconciliationInput declares the legally eligible workplace
+// total that employee-level support allocations must exactly consume.
+type EmployerSupportReconciliationInput struct {
+	Code                         string `json:"code"`
+	WorkplaceEligiblePremiumDays int    `json:"workplace_eligible_premium_days"`
+	CompleteAllocationConfirmed  bool   `json:"complete_allocation_confirmed"`
+}
+
 type calculationInputJSONPresence struct {
 	companyManufacturing    bool
 	employeeRetiredOrSGDP   bool
@@ -235,6 +252,39 @@ type CalculationResult struct {
 	Explanations       []string                  `json:"explanations"`
 	Warnings           []Warning                 `json:"warnings"`
 	RuleTrace          []RuleTrace               `json:"rule_trace"`
+}
+
+type BatchCalculationResult struct {
+	WorkplaceID                    string                                `json:"workplace_id"`
+	ProfileID                      string                                `json:"profile_id"`
+	RuleSetVersion                 string                                `json:"rule_set_version"`
+	RuleSetSHA256                  string                                `json:"rule_set_sha256"`
+	Period                         string                                `json:"period"`
+	CalculationCount               int                                   `json:"calculation_count"`
+	Totals                         BatchCalculationTotals                `json:"totals"`
+	Calculations                   []CalculationResult                   `json:"calculations"`
+	EmployerSupportReconciliations []EmployerSupportReconciliationResult `json:"employer_support_reconciliations"`
+}
+
+type BatchCalculationTotals struct {
+	GrossTotal              money.Money `json:"gross_total"`
+	EmployeeDeductionsTotal money.Money `json:"employee_deductions_total"`
+	TaxesTotal              money.Money `json:"taxes_total"`
+	NetPayTotal             money.Money `json:"net_pay_total"`
+	EmployerCostTotal       money.Money `json:"employer_cost_total"`
+	EmployerIncentivesTotal money.Money `json:"employer_incentives_total"`
+	EmployerSupportsTotal   money.Money `json:"employer_supports_total"`
+}
+
+type EmployerSupportReconciliationResult struct {
+	Code                         string      `json:"code"`
+	WorkplaceEligiblePremiumDays int         `json:"workplace_eligible_premium_days"`
+	AllocatedEligiblePremiumDays int         `json:"allocated_eligible_premium_days"`
+	UnitAmount                   money.Money `json:"unit_amount"`
+	Amount                       money.Money `json:"amount"`
+	Reconciled                   bool        `json:"reconciled"`
+	RuleID                       string      `json:"rule_id"`
+	SourceID                     string      `json:"source_id"`
 }
 
 type EmployerSupportLineItem struct {

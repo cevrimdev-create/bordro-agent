@@ -7,7 +7,7 @@ Bu servis çalışan verisini kalıcı olarak saklamayan bir hesap motorudur; an
 - Uygulama içinde kimlik doğrulama veya yetkilendirme middleware'i yoktur.
 - İstek/yanıt gövdeleri uygulama tarafından loglanmaz.
 - Yanıtlarda `Cache-Control: no-store` ve `Pragma: no-cache` kullanılır.
-- JSON gövdesi 1 MiB ile sınırlıdır ve bilinmeyen alanlar reddedilir.
+- JSON gövdesi 1 MiB ile sınırlıdır ve bilinmeyen alanlar reddedilir. Batch endpoint ayrıca istek başına 500 çalışan sınırı uygular.
 - HTTP sunucusunda header, okuma, yazma ve idle timeout'ları vardır.
 - Config dosyası ve hesap sonucu `rule_set_sha256` ile ilişkilendirilir; bu bütünlük kimliğidir, kriptografik yayın imzası değildir.
 
@@ -21,6 +21,7 @@ Servis doğrudan internete açık ve kimlik doğrulamasız yayınlanmamalıdır.
 4. Secret'ların environment/secret manager üzerinden sağlanması.
 5. Config artefaktı için muhasebeci-hukuk onayı, değiştirilemez yayın ve rollback kaydı.
 6. Girdi ve sonuç saklanacaksa bunun hesap motorunda değil, çağıran sistemin yetkili ve şifreli kayıt katmanında yapılması.
+7. Batch çağrılarında `workplace_id` yalnız opaque bir ilişkilendirme anahtarıdır; tüm çalışanların bu yetkili işyeri/tenant kapsamına ait olduğunun gateway veya çağıran servis tarafından doğrulanması.
 
 ## Kimlik doğrulama kararı
 

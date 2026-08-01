@@ -105,7 +105,7 @@ Buradaki `evidence_required` alanları motorun belge sakladığı anlamına gelm
 
 Motorun teknik teşvik modeli işveren prim faydasını tek bir toplam oran olarak değil, hedef bileşenler üzerinden uygular: `employer_long_term`, `employer_health`, `employer_short_term` ve `employer_unemployment`. 2/5 puan kuralları yalnız ilk bileşeni hedefler. 06111 ise SGK 2011/45 Genelgesi uyarınca önce bu puan indiriminin uygulanmasını, ardından kalan MYÖ, GSS ve KVSK işveren bakiyesinin karşılanmasını gerektirir. Bu nedenle sabit oran indirimleri ile `employer_premium_remaining_balance_coverage` ayrı hesap aşamalarıdır; aynı aşamadaki çakışma reddedilir, bu iki aşamanın mevzuata dayalı koordinasyonuna izin verilir. İşveren işsizlik primi 06111 hedeflerine dahil değildir.
 
-`tr-2026.03`, 5510 Geçici 112 kapsamındaki 2026 asgari ücret desteğini teşvik oranlarından ayrı `employer_supports` katmanı olarak ekler. Hukuki formül uygun prim ödeme günü × 42,33 TL’dir. Uygun gün sayısı mevcut işyerlerinde 2025 aynı ay eşiği/gün üst sınırına, yeni işyerlerinde cari bildirimlere ve her iki durumda işyeri düzeyindeki diğer koşullara bağlıdır. Tek personel bordrosu bu toplamı keşfedemez; çağıran sistem işyeri toplamını uzlaştırır ve personele tahsis ettiği günü doğrulanmış claim olarak gönderir. Motor yalnız tahsis edilen günün personelin `employee.days` değerini aşmamasını kontrol eder, krediyi prim teşviklerinden sonra işveren toplam maliyetinden düşer.
+`tr-2026.03`, 5510 Geçici 112 kapsamındaki 2026 asgari ücret desteğini teşvik oranlarından ayrı `employer_supports` katmanı olarak ekler. Hukuki formül uygun prim ödeme günü × 42,33 TL’dir. Uygun gün sayısı mevcut işyerlerinde 2025 aynı ay eşiği/gün üst sınırına, yeni işyerlerinde cari bildirimlere ve her iki durumda işyeri düzeyindeki diğer koşullara bağlıdır. Tek personel bordrosu bu toplamı keşfedemez; çağıran sistem işyeri toplamını belirler ve personele tahsis ettiği günü doğrulanmış claim olarak gönderir. Tekil hesapta motor yalnız tahsis edilen günün personelin `employee.days` değerini aşmamasını kontrol eder. İşyeri-dönem batch hesabında ise çağıranın doğruladığı işyeri uygun gün toplamının tüm çalışan tahsisleriyle birebir eşleşmesini zorunlu tutar; uyuşmazlıkta kısmi hesap sonucu üretmez. Destek kredisi her iki akışta da prim teşviklerinden sonra işveren toplam maliyetinden düşer.
 
 Teşvik uygunluğu tek bir genel boolean ile sınırlı kalmamalıdır. Config, dış süreçte doğrulanması gereken normalize fact’leri `required_claim_facts` olarak boolean veya sınırlı enum türünde ilan edebilir. Çağıran sistem yalnız bu sonuçları claim içinde göndermeli; motor eksik, yanlış tipli, beklenen koşulu sağlamayan veya config dışı fact’i reddetmelidir. Uygunluğu kanıtlayan ham belgeler, kişi bilgileri ve serbest metin açıklamalar hesap motoruna taşınmamalıdır.
 
@@ -301,10 +301,11 @@ Temel arayüz:
 ```go
 type Calculator interface {
     Calculate(ctx context.Context, in CalculationInput) (CalculationResult, error)
+    CalculateBatch(ctx context.Context, in BatchCalculationInput) (BatchCalculationResult, error)
 }
 ```
 
-İşlevsel olarak `Calculate(config, facts, period, priorState) -> result, nextState` olmalı. `ctx` iptal/deadline için kullanılabilir; hesap sonucu dışındaki durum serviste tutulmamalı.
+İşlevsel olarak `Calculate(config, facts, period, priorState) -> result, nextState` olmalı. Batch fonksiyonu aynı saf hesapları bir işyeri-dönem kohortunda çalıştırıp işveren desteği tahsislerini istek içindeki işyeri toplamıyla atomik olarak uzlaştırır. `ctx` iptal/deadline için kullanılabilir; hesap sonucu dışındaki durum serviste tutulmamalı.
 
 Çalışan verisi log’lanmamalı. Hata loglarında TCKN, ad-soyad, ücret ve kümülatif matrah maskelenmeli. Container için read-only filesystem, persistent volume olmaması, request/response body logging’in kapalı olması ve düşük TTL’li transient memory kullanımı tercih edilmeli.
 

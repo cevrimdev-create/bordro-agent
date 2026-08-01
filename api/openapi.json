@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Bordro Agent API",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "description": "Stateless, config-driven Türkiye payroll calculation API. The current service has no built-in authentication and must be placed behind a trusted gateway before public deployment."
   },
   "paths": {
@@ -89,6 +89,75 @@
           },
           "422": {
             "description": "Input or claim validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected calculation failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/calculate-batch": {
+      "post": {
+        "operationId": "calculatePayrollBatch",
+        "summary": "Atomically calculate and reconcile one workplace payroll period",
+        "description": "All calculations must belong to the same profile, rule set, period, payment date and workplace facts. Every allocated employer support must exactly match a confirmed workplace eligible-day total; otherwise no calculation result is returned.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchCalculationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful atomic batch calculation and reconciliation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchCalculationResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed, non-singular or unknown-field JSON body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Employee input, cohort identity or workplace support reconciliation failed; no partial results are returned",
             "content": {
               "application/json": {
                 "schema": {
@@ -360,6 +429,59 @@
           }
         }
       },
+      "EmployerSupportReconciliationInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "workplace_eligible_premium_days",
+          "complete_allocation_confirmed"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "workplace_eligible_premium_days": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "complete_allocation_confirmed": {
+            "type": "boolean",
+            "const": true
+          }
+        }
+      },
+      "BatchCalculationInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workplace_id",
+          "calculations",
+          "employer_support_reconciliations"
+        ],
+        "properties": {
+          "workplace_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Caller-defined opaque workplace identifier; echoed but never persisted"
+          },
+          "calculations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/CalculationInput"
+            }
+          },
+          "employer_support_reconciliations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployerSupportReconciliationInput"
+            }
+          }
+        }
+      },
       "LineItem": {
         "type": "object",
         "required": [
@@ -610,6 +732,137 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RuleTrace"
+            }
+          }
+        }
+      },
+      "EmployerSupportReconciliationResult": {
+        "type": "object",
+        "required": [
+          "code",
+          "workplace_eligible_premium_days",
+          "allocated_eligible_premium_days",
+          "unit_amount",
+          "amount",
+          "reconciled",
+          "rule_id",
+          "source_id"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "workplace_eligible_premium_days": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "allocated_eligible_premium_days": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "unit_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "reconciled": {
+            "type": "boolean",
+            "const": true
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        }
+      },
+      "BatchCalculationTotals": {
+        "type": "object",
+        "required": [
+          "gross_total",
+          "employee_deductions_total",
+          "taxes_total",
+          "net_pay_total",
+          "employer_cost_total",
+          "employer_incentives_total",
+          "employer_supports_total"
+        ],
+        "properties": {
+          "gross_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "employee_deductions_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "taxes_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "net_pay_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "employer_cost_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "employer_incentives_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "employer_supports_total": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
+      "BatchCalculationResult": {
+        "type": "object",
+        "required": [
+          "workplace_id",
+          "profile_id",
+          "rule_set_version",
+          "rule_set_sha256",
+          "period",
+          "calculation_count",
+          "totals",
+          "calculations",
+          "employer_support_reconciliations"
+        ],
+        "properties": {
+          "workplace_id": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "rule_set_version": {
+            "type": "string"
+          },
+          "rule_set_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "period": {
+            "type": "string"
+          },
+          "calculation_count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "totals": {
+            "$ref": "#/components/schemas/BatchCalculationTotals"
+          },
+          "calculations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/CalculationResult"
+            }
+          },
+          "employer_support_reconciliations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployerSupportReconciliationResult"
             }
           }
         }
