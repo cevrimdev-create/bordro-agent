@@ -87,6 +87,24 @@ func TestUnknownEarningCodeIsRejected(t *testing.T) {
 	}
 }
 
+func TestEarningAmountsCannotOverflowCalculation(t *testing.T) {
+	calculator := testCalculator(t)
+
+	t.Run("amount multiplied by quantity", func(t *testing.T) {
+		input := calculationInput("2026-07", "2026-07-31", 30, "92233720368547758.07", domain.PriorState{Year: 2026})
+		input.Earnings[0].Quantity = 2
+		_, err := calculator.Calculate(context.Background(), input)
+		assertValidationIssue(t, err, "amount_out_of_range", "earnings[0].quantity")
+	})
+
+	t.Run("aggregated earnings", func(t *testing.T) {
+		input := calculationInput("2026-07", "2026-07-31", 30, "50000000000000000.00", domain.PriorState{Year: 2026})
+		input.Earnings = append(input.Earnings, input.Earnings[0])
+		_, err := calculator.Calculate(context.Background(), input)
+		assertValidationIssue(t, err, "amount_out_of_range", "earnings[1].amount")
+	})
+}
+
 func TestPartialMonthMinimumWage(t *testing.T) {
 	calculator := testCalculator(t)
 	result, err := calculator.Calculate(context.Background(), calculationInput("2026-07", "2026-07-31", 15, "16515.00", domain.PriorState{Year: 2026}))

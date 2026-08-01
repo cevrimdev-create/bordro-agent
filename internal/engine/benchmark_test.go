@@ -210,6 +210,15 @@ func benchmarkField(result domain.CalculationResult, field string) (money.Money,
 	case "next_state.cumulative_minimum_wage_tax_base_before_period":
 		return result.NextState.CumulativeMinimumWageTaxBaseBeforePeriod, nil
 	}
+	if strings.HasPrefix(field, "employer_supports.") {
+		code := strings.TrimPrefix(field, "employer_supports.")
+		for _, item := range result.EmployerSupports {
+			if item.Code == code {
+				return item.Amount, nil
+			}
+		}
+		return 0, fmt.Errorf("line item %q not found", field)
+	}
 
 	for _, prefix := range []struct {
 		name  string

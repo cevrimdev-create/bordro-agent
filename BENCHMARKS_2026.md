@@ -21,6 +21,7 @@ Bu dosya ve [`internal/engine/testdata/benchmarks_2026.json`](internal/engine/te
 | [ÇSGB – 2026 asgari ücret ve işveren maliyeti](https://www.csgb.gov.tr/Media/gm2fekds/asgari-%C3%BCcret-2026.pdf) | Teşviksiz/indirimsiz işveren toplam maliyeti 40.874,63 TL |
 | [SGK – 2026 prime esas kazanç sınırları](https://www.sgk.gov.tr/Content/Post/2e0c9e1a-2cfe-4456-af10-49d3de0c58ba/Prime-Esas-Kazanc-Miktarlari-2026-01-14-10-35-39) | Aylık alt sınır 33.030,00 TL; aylık üst sınır 297.270,00 TL |
 | [SGK – 2026 işveren prim oranları](https://www.sgk.gov.tr/Content/Post/c7812ea8-5087-413f-aeb5-d3c1d153e11a/Isveren-Prim-Oranlari-2026-01-13-04-52-38) | Çalışan SGK %14, çalışan işsizlik %1; işveren toplamı teşviksiz %23,75 |
+| [TBMM – 7573 sayılı Kanun](https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/bdf52380-b42e-40d5-b616-97b8bdbeaccd.htm) | 5510 Geçici 112; 2026 asgari ücret desteği günlük 42,33 TL ve uygun gün formülü |
 | [GİB – 2026 ücret gelir vergisi tarifesi](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Fyardim-kaynaklar%2Fyararli-bilgiler%2Fgelir-vergisi-tarifeleri%2Fgelir-vergisi-tarifesi-2026.pdf) | Ücret tarifesi eşikleri ve %15/%20/%27/%35/%40 oranları |
 
 ## Tek dönem karşılaştırmaları
@@ -68,6 +69,64 @@ MCT Hukuk ve Haklarım Ne gibi siteler bu kalemlerin çoğunu aynı değerlerle 
 | İmalat, 5 puan | 2.312,10 | 2.477,25 | 743,18 | 660,60 | 39.223,13 |
 
 Bu satırlar [ÇSGB’nin 2026 tablosunda](https://www.csgb.gov.tr/poco-pages/asgari-ucret/) yayımlanan 40.874,63 TL, 40.214,03 TL ve 39.223,13 TL toplamlarıyla uyumludur. İndirim yalnızca işveren malullük, yaşlılık ve ölüm sigortası payını azaltır; GSS, kısa vadeli sigorta kolları ve işveren işsizlik primi aynı kalır. Kod/uygunluk sözleşmesi [`config/README.md`](config/README.md) içindedir.
+
+`tr-2026.02` için ayrıca 50.000 TL brüt ücrette 2 puan indirimi ile 06111’in koordinasyonu sabit benchmark olarak test edilir:
+
+| Kalem | Tutar |
+|---|---:|
+| 2 puan MYÖ indirimi | 1.000,00 |
+| 06111 kalan işveren SGK payı desteği | 9.875,00 |
+| İndirim sonrası MYÖ + GSS + KVSK | 0,00 |
+| Kapsam dışı işveren işsizlik primi | 1.000,00 |
+| İşveren toplam maliyeti | 51.000,00 |
+
+Bu sıra [SGK 2011/45 Genelgesi](https://destekal.sgk.gov.tr/dokumanlar/2011-45.pdf) içindeki “önce 5510 indirimi, sonra kalan işveren hissesi” koordinasyonuna dayanır. 2026 oranlarıyla 06111 kapsamındaki temel işveren SGK payı %21,75; 2 puan indirimi sonrasında kalan pay %19,75’tir. İşveren işsizlik primi bu desteğin parçası değildir.
+
+## 2026 asgari ücret desteği benchmarkı
+
+`tr-2026.03` için 30 gün tahsisli destek, kanundaki günlük tutarla tam kuruş üzerinden test edilir:
+
+| Kalem | Tutar |
+|---|---:|
+| Tahsis edilen uygun prim günü | 30 gün |
+| Günlük destek | 42,33 |
+| Motor destek tutarı | 1.269,90 |
+| Teşviksiz asgari ücret işveren maliyeti | 40.874,63 |
+| Destek sonrası toplam işveren maliyeti | 39.604,73 |
+
+[7573 sayılı Kanun](https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/bdf52380-b42e-40d5-b616-97b8bdbeaccd.htm) formülü doğrudan `uygun gün × 42,33 TL` olarak kurar. SGK sayfasındaki aylık `1.270 TL` özeti tam liraya yuvarlatılmış gösterimdir; 30 günlük kanuni çarpım `1.269,90 TL` olduğu için benchmark bu kesin tutarı kullanır. Ayrıca 2 puan MYÖ indirimiyle birlikte uygulama testinde önce 660,60 TL teşvik, sonra 1.269,90 TL destek düşülerek toplam maliyet 38.944,13 TL olarak doğrulanır.
+
+## 2026 yemek bedeli geçiş benchmarkı
+
+`tr-2026.06` için günlük 350 TL nakit yemek yardımının 20 çalışılan güne uygulandığı üç SGK senaryosu sabit test edilir:
+
+| Dönem | Gün dağılımı | SGK’dan istisna | SGK matrahına giren yemek |
+|---|---|---:|---:|
+| Ocak 2026 | 20 × 158 TL sınır | 3.160,00 | 3.840,00 |
+| Nisan 2026 | 10 gün × 158 TL + 10 gün × 300 TL | 4.580,00 | 2.420,00 |
+| Mayıs 2026 | 20 × 300 TL sınır | 6.000,00 | 1.000,00 |
+
+Nisan vakası iki tarih segmentiyle hesaplanır ve segment matrahlarının toplamı satır sonucuyla tam eşleşir. Aynı tarihli SGK limiti `meal_card_in_kind` için de test edilir; kart değeri işveren maliyetine girerken `gross_total` içindeki nakit brütü artırmaz. Dayanak [7577 sayılı Kanun m.10](https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/b462ed83-523b-4301-a0ba-e50b92580ea7.htm) ve 17 Nisan 2026’dan itibaren nakit/kart/kupon uygulamasını açıklayan [SGK 2026/12 Genelgesidir](https://www.lexpera.com.tr/resmi-gazete/metin/yemek-bedeli-konulu-07-05-2026-tarihli-ve-2026-12-sayili-genelge).
+
+## 4691/5746 araştırma personeli benchmarkı
+
+`tr-2026.07` için GİB 331 ve 5746 Seri No:10 örneklerindeki hesap sırası 2026 parametrelerine taşınır. Aylık brüt asgari ücretin 40 katı `33.030 × 40 = 1.321.200 TL`’dir. 1.600.000 TL brüt ücretli, önceki kümülatif matrahı sıfır ve %95 nitelik grubundaki 5746 personeli için:
+
+| Kalem | Tutar |
+|---|---:|
+| Vergiye tabi ücret matrahı | 1.555.409,50 |
+| İstisna öncesi gelir vergisi | 386.893,33 |
+| Asgari ücret gelir vergisi istisnası | 4.211,33 |
+| Çalışandan kesilen gelir vergisi | 382.682,00 |
+| 40 kat sınıra isabet eden vergi | 319.224,00 |
+| Asgari ücret istisnası sonrası teşvik tabanı | 315.012,67 |
+| İşveren stopaj terkini (%95) | 299.262,04 |
+| Vergi dairesine ödenecek gelir vergisi | 83.419,96 |
+| 40 kat üstünde kalan damga vergisi | 2.116,09 |
+
+Çalışan gelir vergisi kesintisi ile işveren terkini birbirine karıştırılmaz. [GİB 311 Seri No.lu Tebliğ](https://www.gib.gov.tr/mevzuat/kanun/433/teblig/6679) terkin edilen tutarın işverene kaldığını, [GİB 331 Seri No.lu Tebliğ](https://gib.gov.tr/mevzuat/kanun/433/teblig/11821) ve [5746 Seri No:10 Tebliği](https://gib.gov.tr/mevzuat/kanun/485/teblig/11822) 40 kat hesabını, [5746 Seri No:11](https://www.gib.gov.tr/duyuru-arsivi/guncel/14248_5746_sayili_arastirma%2C_gelistirme_ve_tasarim_faaliyetlerinin_desteklenmesi_hakkinda_kanun_genel_tebligi_seri_no%3A_5nde__degisiklik_yapilmasina_dair_teblig_seri__no%3A_11_492025_tarihli_ve_33007_sayili_resmi_gazetede_yayimlandi) ise ücret damga vergisi istisnasındaki aynı sınırı doğrular.
+
+Aynı testte 297.270 TL uygun PEK için önce 5.945,40 TL iki puan indirimi, sonra kalan MYÖ/GSS/KVSK işveren payının yarısı olan 29.355,42 TL 5746/15746 desteği uygulanır. 50.000 TL kısmi uygun PEK senaryosunda ikinci destek yalnız 4.937,50 TL olur; motor teşviki tüm SGK matrahına yaymaz.
 
 ## 50.000 TL için 12 aylık kümülatif seri
 

@@ -11,12 +11,13 @@
         "rule_set_version": "tr-2026.01",
         "period": "2026-01",
         "payment_date": "2026-01-31",
-        "company": { "sector": "other" },
+        "company": { "sector": "other", "manufacturing": false },
         "employee": {
           "opaque_id": "benchmark-minimum-wage",
           "insurance_profile": "4a",
           "days": 30,
-          "hours": 225
+          "hours": 225,
+          "retired_or_sgdp": false
         },
         "earnings": [
           { "code": "base_salary", "amount": "33030.00", "quantity": 1 }
@@ -86,12 +87,13 @@
         "rule_set_version": "tr-2026.01",
         "period": "2026-01",
         "payment_date": "2026-01-31",
-        "company": { "sector": "other" },
+        "company": { "sector": "other", "manufacturing": false },
         "employee": {
           "opaque_id": "benchmark-gross-40000",
           "insurance_profile": "4a",
           "days": 30,
-          "hours": 225
+          "hours": 225,
+          "retired_or_sgdp": false
         },
         "earnings": [
           { "code": "base_salary", "amount": "40000.00", "quantity": 1 }
@@ -151,12 +153,13 @@
         "rule_set_version": "tr-2026.01",
         "period": "2026-01",
         "payment_date": "2026-01-31",
-        "company": { "sector": "other" },
+        "company": { "sector": "other", "manufacturing": false },
         "employee": {
           "opaque_id": "benchmark-gross-50000",
           "insurance_profile": "4a",
           "days": 30,
-          "hours": 225
+          "hours": 225,
+          "retired_or_sgdp": false
         },
         "earnings": [
           { "code": "base_salary", "amount": "50000.00", "quantity": 1 }
@@ -250,12 +253,13 @@
         "rule_set_version": "tr-2026.01",
         "period": "2026-01",
         "payment_date": "2026-01-31",
-        "company": { "sector": "other" },
+        "company": { "sector": "other", "manufacturing": false },
         "employee": {
           "opaque_id": "benchmark-gross-75000",
           "insurance_profile": "4a",
           "days": 30,
-          "hours": 225
+          "hours": 225,
+          "retired_or_sgdp": false
         },
         "earnings": [
           { "code": "base_salary", "amount": "75000.00", "quantity": 1 }
@@ -327,12 +331,13 @@
         "rule_set_version": "tr-2026.01",
         "period": "2026-01",
         "payment_date": "2026-01-31",
-        "company": { "sector": "other" },
+        "company": { "sector": "other", "manufacturing": false },
         "employee": {
           "opaque_id": "benchmark-gross-100000",
           "insurance_profile": "4a",
           "days": 30,
-          "hours": 225
+          "hours": 225,
+          "retired_or_sgdp": false
         },
         "earnings": [
           { "code": "base_salary", "amount": "100000.00", "quantity": 1 }
@@ -404,12 +409,13 @@
         "rule_set_version": "tr-2026.01",
         "period": "2026-01",
         "payment_date": "2026-01-31",
-        "company": { "sector": "other" },
+        "company": { "sector": "other", "manufacturing": false },
         "employee": {
           "opaque_id": "benchmark-sgk-cap",
           "insurance_profile": "4a",
           "days": 30,
-          "hours": 225
+          "hours": 225,
+          "retired_or_sgdp": false
         },
         "earnings": [
           { "code": "base_salary", "amount": "300000.00", "quantity": 1 }
@@ -476,12 +482,13 @@
       "input_template": {
         "profile_id": "tr-private-4a",
         "rule_set_version": "tr-2026.01",
-        "company": { "sector": "other" },
+        "company": { "sector": "other", "manufacturing": false },
         "employee": {
           "opaque_id": "benchmark-gross-50000-full-year",
           "insurance_profile": "4a",
           "days": 30,
-          "hours": 225
+          "hours": 225,
+          "retired_or_sgdp": false
         },
         "earnings": [
           { "code": "base_salary", "amount": "50000.00", "quantity": 1 }
