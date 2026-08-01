@@ -52,8 +52,15 @@ type earningBaseTreatmentsCapability struct {
 }
 
 type earningBaseTreatmentCapability struct {
-	Kind             string  `json:"kind"`
-	ExemptionPerUnit *string `json:"exemption_per_unit,omitempty"`
+	Kind             string                                 `json:"kind"`
+	ExemptionPerUnit *string                                `json:"exemption_per_unit,omitempty"`
+	Periods          []earningBaseTreatmentPeriodCapability `json:"periods"`
+}
+
+type earningBaseTreatmentPeriodCapability struct {
+	ValidFrom        string `json:"valid_from"`
+	ValidTo          string `json:"valid_to"`
+	ExemptionPerUnit string `json:"exemption_per_unit"`
 }
 
 type incentiveCapability struct {
@@ -226,9 +233,18 @@ func earningTreatmentCapability(treatment rules.EarningBaseTreatment) earningBas
 		value := treatment.ExemptionPerUnit.String()
 		exemption = &value
 	}
+	periods := make([]earningBaseTreatmentPeriodCapability, 0, len(treatment.Periods))
+	for _, period := range treatment.Periods {
+		periods = append(periods, earningBaseTreatmentPeriodCapability{
+			ValidFrom:        period.ValidFrom,
+			ValidTo:          period.ValidTo,
+			ExemptionPerUnit: period.ExemptionPerUnit.String(),
+		})
+	}
 	return earningBaseTreatmentCapability{
 		Kind:             treatment.Kind,
 		ExemptionPerUnit: exemption,
+		Periods:          periods,
 	}
 }
 

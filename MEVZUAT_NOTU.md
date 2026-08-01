@@ -111,17 +111,19 @@ Motorun teknik teşvik modeli işveren prim faydasını tek bir toplam oran olar
 
 `tr-2026.05`, kazanç kodlarına `maximum_unit_amount` ve `required_claim_facts` sözleşmesini ekler. Toplu taşıma kartı/bileti, KDV hariç günlük 158 TL’ye kadar; işverenin ayrıca servis sağlamaması, kullanımın toplu taşımayla sınırlandırılması, harcamanın belgelendirilmesi ve girilen tutarın indirilebilir KDV’yi içermemesi dış süreçte doğrulandığında hesaplanır. Bu koşullar istek içindeki boolean fact’lerle taşınır; eksik, sağlanmamış veya config dışı fact hesabı reddettirir.
 
+`tr-2026.06`, 7577 sayılı Kanun ve SGK 2026/12 Genelgesi doğrultusunda yemek bedelinin SGK günlük istisnasını tarih dilimli hale getirir: 1 Ocak–16 Nisan 2026 için 158 TL, 17 Nisan 2026 ve sonrası için 300 TL. `dated_per_unit_exemption` tutar ve tarihleri config’te taşır; motor bu mevzuat değerlerini hardcode etmez. Kural ay içinde değişmiyorsa payroll ayından otomatik seçilir. Nisan 2026 gibi geçiş aylarında çağıran sistem çalışılan günleri her biri tek kural diliminde kalan `segments` ile tahsis eder. Paket ayrıca nakit olmayan `meal_card_in_kind` kodunu açar ve işyerinde sağlanan yemek açıklamasını dışarıdan alınıp işyerinde servis edilen hizmeti de kapsayacak biçimde netleştirir.
+
 Teşvik uygunluğu tek bir genel boolean ile sınırlı kalmamalıdır. Config, dış süreçte doğrulanması gereken normalize fact’leri `required_claim_facts` olarak boolean veya sınırlı enum türünde ilan edebilir. Çağıran sistem yalnız bu sonuçları claim içinde göndermeli; motor eksik, yanlış tipli, beklenen koşulu sağlamayan veya config dışı fact’i reddetmelidir. Uygunluğu kanıtlayan ham belgeler, kişi bilgileri ve serbest metin açıklamalar hesap motoruna taşınmamalıdır.
 
 ### 3.5 Nakit/ayni kazanç ve günlük istisna modeli
 
-Aktif katalog temel ücret, brüt prim/ikramiye, çağıranın hesapladığı brüt fazla çalışma, nakit/ayni yemek ve nakit/ayni ulaşım kodlarını içerir. Nakit yemek yardımında 2026 SGK istisnası çalışılan gün başına 158 TL; gelir vergisi istisnası gün başına 300 TL’dir. Gelir vergisinden istisna edilen kısım damga vergisi matrahına da alınmaz. Her limit kazanç satırının `quantity` değeriyle çarpılır ve satır tutarıyla sınırlandırılır; aşan kısım ilgili matraha girer.
+Aktif katalog temel ücret, brüt prim/ikramiye, çağıranın hesapladığı brüt fazla çalışma, nakit/işyerinde/kartla yemek ve nakit/ayni ulaşım kodlarını içerir. Nakit yemek ve yemek kartı yardımında 2026 SGK istisnası çalışılan gün başına 16 Nisan dahil 158 TL, 17 Nisan ve sonrasında 300 TL’dir. Gelir vergisi istisnası gün başına 300 TL’dir; gelir vergisinden istisna edilen kısım damga vergisi matrahına da alınmaz. Her limit kazanç satırının veya tarih segmentinin `quantity` değeriyle çarpılır ve ilgili tutarla sınırlandırılır; aşan kısım matraha girer.
 
-İşyerinde veya müştemilatında ayni sağlanan yemek ile işveren servisinin değeri çalışana ödenecek nakit brüte eklenmez; fakat işverenin katlandığı maliyet olarak sonuçta görünür. Nakit yol yardımı mevcut pakette SGK, gelir ve damga vergisi matrahlarına tam dahil edilir.
+İşyerinde veya müştemilatında işverenin kendi imkânıyla ya da hazır yemek hizmeti satın alarak sağladığı yemeğin tamamı SGK prime esas kazancından hariçtir. Bu menfaat ve işveren servisinin değeri çalışana ödenecek nakit brüte eklenmez; fakat işverenin katlandığı maliyet olarak sonuçta görünür. Nakit yol yardımı mevcut pakette SGK, gelir ve damga vergisi matrahlarına tam dahil edilir.
 
 Toplu taşıma kartı/bileti menfaati nakit yol veya servisle aynı varsayılmaz. GVK 23/10 ve 311 Seri No.lu Tebliğ koşulları sağlandığında 2026 için KDV hariç günlük 158 TL’ye kadar gelir vergisinden; buna karşılık gelen bordro kısmı damga vergisinden istisnadır. SGK yönünden yalnız toplu taşımaya özgülenmiş kart/bilet, nakit yol ödemesi değil ayni menfaat olarak modellenir. Günlük sınırı aşan kısım GİB açıklamasında net ücret kabul edilip brütleştirildiğinden mevcut brüt-girdi motoru bu kısmı yanlış varsaymak yerine reddeder.
 
-Özel sağlık ve BES için SGK istisnası iki ödemenin aylık toplamına uygulanan brüt asgari ücretin %30’udur. Gelir vergisinde işverenin ödediği özel sağlık primi önce net menfaat olarak brütleştirilir, şartları varsa ücret matrahından %15 aylık ve yıllık asgari ücret sınırıyla indirilebilir; BES katkısı ücret matrahından indirilemez ve işverenin ticari kazanç indirimiyle koordinasyon gerektirir. Bu ortak limitler ve yıllık durum mevcut basit satır istisnasına indirgenemediğinden `.05` paketinde bu iki kod bilinçli olarak açılmaz.
+Özel sağlık ve BES için SGK istisnası iki ödemenin aylık toplamına uygulanan brüt asgari ücretin %30’udur. Gelir vergisinde işverenin ödediği özel sağlık primi önce net menfaat olarak brütleştirilir, şartları varsa ücret matrahından %15 aylık ve yıllık asgari ücret sınırıyla indirilebilir; BES katkısı ücret matrahından indirilemez ve işverenin ticari kazanç indirimiyle koordinasyon gerektirir. Bu ortak limitler ve yıllık durum mevcut satır istisnasına indirgenemediğinden `.06` paketinde bu iki kod bilinçli olarak açılmaz.
 
 Fazla çalışma kodu, 4857 m.41’deki %50 veya fazla sürelerle çalışmadaki %25 zam oranını motorun kendisinin seçtiği anlamına gelmez. Çağıran sistem çalışma türünü ve normal saat ücretini belirleyip zamlı saatlik brüt tutarı `amount`, saat sayısını `quantity` olarak gönderir. Puantajdan ücret türetme sonraki modüldür.
 
@@ -169,7 +171,7 @@ Kaynak emir/karar numarası gibi kişisel veya hassas bilgiler mümkünse motoru
 ```json
 {
   "profile_id": "tr-private-4a",
-  "rule_set_version": "tr-2026.05",
+  "rule_set_version": "tr-2026.06",
   "period": "2026-07",
   "payment_date": "2026-07-31",
   "company": {
@@ -218,7 +220,7 @@ JSON sözleşmesinde `false`, boş string veya `"0.00"` hukuken ve hesap bakım�
 
 ```json
 {
-  "rule_set_version": "tr-2026.05",
+  "rule_set_version": "tr-2026.06",
   "rule_set_sha256": "<config artefakt SHA-256>",
   "gross_total": "33030.00",
   "earnings": [
@@ -444,6 +446,9 @@ Her kural testinde şunlar bulunmalı: kural kimliği, yürürlük dönemi, resm
 
 ### SGK, asgari ücret ve teşvikler
 
+- [TBMM — 7577 sayılı Kanun metni, 5510 m.80 yemek bedeli değişikliği](https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/b462ed83-523b-4301-a0ba-e50b92580ea7.htm)
+- [Resmî Gazete — 18.04.2026 Sosyal Sigorta İşlemleri Yönetmeliği değişikliği](https://www.resmigazete.gov.tr/eskiler/2026/04/20260418.pdf)
+- [SGK 2026/12 — Yemek Bedeli Genelgesi metni](https://www.lexpera.com.tr/resmi-gazete/metin/yemek-bedeli-konulu-07-05-2026-tarihli-ve-2026-12-sayili-genelge)
 - [SGK — 2026 güncel sigorta primi teşvik, destek ve indirimleri](https://www.sgk.gov.tr/Content/Post/c52f99f0-da6c-4029-9b9a-a0d6f96a6a42/Guncel-Sigorta-Primi-Tesvik-Destek-ve-Indirimleri-2026-01-12-03-04-11)
 - [TBMM — 7573 sayılı Kanun metni, 5510 Geçici 112 ve 2026 asgari ücret desteği](https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/bdf52380-b42e-40d5-b616-97b8bdbeaccd.htm)
 - [SGK — 2026 güncel teşvik/destek genel bilgisi](https://www.sgk.gov.tr/Content/Post/0b871410-6c9f-4912-a744-b9742c34618b/Genel-Bilgi-2026-01-12-02-58-11)

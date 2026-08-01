@@ -253,6 +253,106 @@ func TestCapabilitiesDescribesTransportCardLimitAndFacts(t *testing.T) {
 	}
 }
 
+func TestCapabilitiesDescribesDatedMealExemptions(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.06.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var response capabilitiesResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	var cashMeal, mealCard *earningCapability
+	for index := range response.EarningTypes {
+		switch response.EarningTypes[index].Code {
+		case "meal_allowance_cash":
+			cashMeal = &response.EarningTypes[index]
+		case "meal_card_in_kind":
+			mealCard = &response.EarningTypes[index]
+		}
+	}
+	if cashMeal == nil || mealCard == nil {
+		t.Fatalf("meal capabilities missing: cash=%#v card=%#v", cashMeal, mealCard)
+	}
+	sgk := cashMeal.BaseTreatments.SGK
+	if sgk.Kind != rules.EarningBaseTreatmentDatedPerUnitExemption || sgk.ExemptionPerUnit != nil || len(sgk.Periods) != 2 {
+		t.Fatalf("unexpected dated SGK capability: %#v", sgk)
+	}
+	if sgk.Periods[0].ValidTo != "2026-04-16" || sgk.Periods[0].ExemptionPerUnit != "158.00" || sgk.Periods[1].ValidFrom != "2026-04-17" || sgk.Periods[1].ExemptionPerUnit != "300.00" {
+		t.Fatalf("unexpected SGK periods: %#v", sgk.Periods)
+	}
+	if mealCard.CashPayable || len(mealCard.RequiredClaimFacts) != 3 {
+		t.Fatalf("unexpected meal card capability: %#v", mealCard)
+	}
+}
+
+func TestCalculateEndpointAcceptsDatedEarningSegments(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.06.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	salary, _ := money.Parse("33030.00")
+	mealAmount, _ := money.Parse("350.00")
+	input := domain.CalculationInput{
+		ProfileID:      config.ProfileID,
+		RuleSetVersion: config.RuleSetVersion,
+		Period:         "2026-04",
+		PaymentDate:    "2026-04-30",
+		Company:        domain.CompanyFacts{Manufacturing: false},
+		Employee: domain.EmployeeFacts{
+			OpaqueID:         "employee-meal-transition-api-test",
+			InsuranceProfile: "4a",
+			Days:             30,
+			Hours:            225,
+			RetiredOrSGDP:    false,
+		},
+		Earnings: []domain.Earning{
+			{Code: "base_salary", Amount: salary, Quantity: 1},
+			{
+				Code:     "meal_allowance_cash",
+				Amount:   mealAmount,
+				Quantity: 20,
+				Facts: map[string]domain.ClaimFactValue{
+					"workplace_meal_not_provided": domain.BooleanClaimFact(true),
+				},
+				Segments: []domain.EarningSegment{
+					{ValidFrom: "2026-04-01", ValidTo: "2026-04-16", Quantity: 10},
+					{ValidFrom: "2026-04-17", ValidTo: "2026-04-30", Quantity: 10},
+				},
+			},
+		},
+		PriorState: domain.PriorState{Year: 2026},
+	}
+	body, err := json.Marshal(input)
+	if err != nil {
+		t.Fatalf("marshal input: %v", err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/v1/calculate", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var result domain.CalculationResult
+	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode result: %v", err)
+	}
+	if len(result.Earnings) != 2 || len(result.Earnings[1].Segments) != 2 || result.Earnings[1].SGKExemptAmount.String() != "4580.00" {
+		t.Fatalf("unexpected dated meal calculation: %#v", result.Earnings)
+	}
+}
+
 func TestCalculateEndpointAcceptsVerifiedEarningFacts(t *testing.T) {
 	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.05.json"))
 	if err != nil {

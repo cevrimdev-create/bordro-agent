@@ -55,6 +55,34 @@ func TestCalculationInputStillRejectsUnknownFields(t *testing.T) {
 	}
 }
 
+func TestCalculationInputDecodesEarningSegmentsStrictly(t *testing.T) {
+	payload := `{
+		"company":{"manufacturing":false},
+		"employee":{"retired_or_sgdp":false},
+		"earnings":[{
+			"amount":"350.00",
+			"segments":[{"valid_from":"2026-04-01","valid_to":"2026-04-16","quantity":10}]
+		}],
+		"prior_state":{
+			"as_of_period":"",
+			"cumulative_income_tax_base_before_period":"0.00",
+			"cumulative_minimum_wage_tax_base_before_period":"0.00"
+		}
+	}`
+	var input CalculationInput
+	if err := json.Unmarshal([]byte(payload), &input); err != nil {
+		t.Fatalf("unmarshal segments: %v", err)
+	}
+	if len(input.Earnings) != 1 || len(input.Earnings[0].Segments) != 1 || input.Earnings[0].Segments[0].Quantity != 10 {
+		t.Fatalf("unexpected segments: %#v", input.Earnings)
+	}
+
+	unknown := strings.Replace(payload, `"quantity":10`, `"quantity":10,"unknown":true`, 1)
+	if err := json.Unmarshal([]byte(unknown), &input); err == nil || !strings.Contains(err.Error(), "unknown field") {
+		t.Fatalf("got error %v, want nested unknown field error", err)
+	}
+}
+
 func TestClaimFactValueJSONTypes(t *testing.T) {
 	for _, test := range []struct {
 		name  string

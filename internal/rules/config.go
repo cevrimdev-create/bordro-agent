@@ -39,9 +39,10 @@ const (
 	EarningBaseIncomeTax = "income_tax"
 	EarningBaseStampTax  = "stamp_tax"
 
-	EarningBaseTreatmentIncluded         = "included"
-	EarningBaseTreatmentExcluded         = "excluded"
-	EarningBaseTreatmentPerUnitExemption = "per_unit_exemption"
+	EarningBaseTreatmentIncluded              = "included"
+	EarningBaseTreatmentExcluded              = "excluded"
+	EarningBaseTreatmentPerUnitExemption      = "per_unit_exemption"
+	EarningBaseTreatmentDatedPerUnitExemption = "dated_per_unit_exemption"
 )
 
 type Config struct {
@@ -123,8 +124,38 @@ type EarningBaseTreatments struct {
 }
 
 type EarningBaseTreatment struct {
-	Kind             string      `json:"kind"`
-	ExemptionPerUnit money.Money `json:"exemption_per_unit,omitempty"`
+	Kind             string                       `json:"kind"`
+	ExemptionPerUnit money.Money                  `json:"exemption_per_unit,omitempty"`
+	Periods          []EarningBaseTreatmentPeriod `json:"periods,omitempty"`
+}
+
+type EarningBaseTreatmentPeriod struct {
+	ValidFrom        string      `json:"valid_from"`
+	ValidTo          string      `json:"valid_to"`
+	ExemptionPerUnit money.Money `json:"exemption_per_unit"`
+}
+
+func (t EarningBaseTreatment) PeriodForRange(from, to time.Time) (EarningBaseTreatmentPeriod, bool) {
+	if from.After(to) {
+		return EarningBaseTreatmentPeriod{}, false
+	}
+	for _, period := range t.Periods {
+		periodFrom, fromErr := parseDate(period.ValidFrom)
+		periodTo, toErr := parseDate(period.ValidTo)
+		if fromErr == nil && toErr == nil && !from.Before(periodFrom) && !to.After(periodTo) {
+			return period, true
+		}
+	}
+	return EarningBaseTreatmentPeriod{}, false
+}
+
+func (e EarningType) HasDatedBaseTreatment() bool {
+	for _, base := range []string{EarningBaseSGK, EarningBaseIncomeTax, EarningBaseStampTax} {
+		if e.BaseTreatment(base).Kind == EarningBaseTreatmentDatedPerUnitExemption {
+			return true
+		}
+	}
+	return false
 }
 
 func (e EarningType) EffectiveQuantityUnit() string {
@@ -366,9 +397,12 @@ func (c Config) Validate() error {
 			if earning.BaseTreatments == nil {
 				problems = append(problems, prefix+".base_treatments is required for schema_version 2")
 			} else {
-				problems = append(problems, validateEarningBaseTreatment(prefix+".base_treatments.sgk", earning.BaseTreatments.SGK)...)
-				problems = append(problems, validateEarningBaseTreatment(prefix+".base_treatments.income_tax", earning.BaseTreatments.IncomeTax)...)
-				problems = append(problems, validateEarningBaseTreatment(prefix+".base_treatments.stamp_tax", earning.BaseTreatments.StampTax)...)
+				problems = append(problems, validateEarningBaseTreatment(prefix+".base_treatments.sgk", earning.BaseTreatments.SGK, from, to)...)
+				problems = append(problems, validateEarningBaseTreatment(prefix+".base_treatments.income_tax", earning.BaseTreatments.IncomeTax, from, to)...)
+				problems = append(problems, validateEarningBaseTreatment(prefix+".base_treatments.stamp_tax", earning.BaseTreatments.StampTax, from, to)...)
+			}
+			if earning.HasDatedBaseTreatment() && earning.EffectiveQuantityUnit() != EarningQuantityUnitWorkedDay {
+				problems = append(problems, prefix+" dated base treatments require worked_day quantity_unit")
 			}
 		} else if earning.BaseTreatments != nil || earning.CashPayable != nil || earning.QuantityUnit != "" || earning.MaximumUnitAmount != nil || len(earning.RequiredClaimFacts) > 0 {
 			problems = append(problems, prefix+" uses schema_version 2 earning fields")
@@ -598,16 +632,63 @@ func (c Config) Validate() error {
 	return nil
 }
 
-func validateEarningBaseTreatment(prefix string, treatment EarningBaseTreatment) []string {
+func validateEarningBaseTreatment(prefix string, treatment EarningBaseTreatment, configFrom, configTo time.Time) []string {
 	var problems []string
 	switch treatment.Kind {
 	case EarningBaseTreatmentIncluded, EarningBaseTreatmentExcluded:
 		if treatment.ExemptionPerUnit != 0 {
 			problems = append(problems, prefix+".exemption_per_unit must be omitted")
 		}
+		if len(treatment.Periods) > 0 {
+			problems = append(problems, prefix+".periods must be omitted")
+		}
 	case EarningBaseTreatmentPerUnitExemption:
 		if treatment.ExemptionPerUnit <= 0 {
 			problems = append(problems, prefix+".exemption_per_unit must be positive")
+		}
+		if len(treatment.Periods) > 0 {
+			problems = append(problems, prefix+".periods must be omitted")
+		}
+	case EarningBaseTreatmentDatedPerUnitExemption:
+		if treatment.ExemptionPerUnit != 0 {
+			problems = append(problems, prefix+".exemption_per_unit must be omitted")
+		}
+		if len(treatment.Periods) == 0 {
+			problems = append(problems, prefix+".periods must contain at least one period")
+			break
+		}
+		var previousTo time.Time
+		for index, period := range treatment.Periods {
+			periodPrefix := fmt.Sprintf("%s.periods[%d]", prefix, index)
+			periodFrom, fromErr := parseDate(period.ValidFrom)
+			periodTo, toErr := parseDate(period.ValidTo)
+			if fromErr != nil {
+				problems = append(problems, periodPrefix+".valid_from must be YYYY-MM-DD")
+			}
+			if toErr != nil {
+				problems = append(problems, periodPrefix+".valid_to must be YYYY-MM-DD")
+			}
+			if period.ExemptionPerUnit <= 0 {
+				problems = append(problems, periodPrefix+".exemption_per_unit must be positive")
+			}
+			if fromErr != nil || toErr != nil {
+				continue
+			}
+			if periodFrom.After(periodTo) {
+				problems = append(problems, periodPrefix+".valid_from cannot be after valid_to")
+				continue
+			}
+			if index == 0 {
+				if !configFrom.IsZero() && !periodFrom.Equal(configFrom) {
+					problems = append(problems, prefix+".periods must start at config valid_from")
+				}
+			} else if !periodFrom.Equal(previousTo.AddDate(0, 0, 1)) {
+				problems = append(problems, periodPrefix+" must immediately follow the previous period")
+			}
+			previousTo = periodTo
+		}
+		if !configTo.IsZero() && !previousTo.IsZero() && !previousTo.Equal(configTo) {
+			problems = append(problems, prefix+".periods must end at config valid_to")
 		}
 	default:
 		problems = append(problems, prefix+".kind is not supported")

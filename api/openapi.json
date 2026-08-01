@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Bordro Agent API",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "description": "Stateless, config-driven Türkiye payroll calculation API. The current service has no built-in authentication and must be placed behind a trusted gateway before public deployment."
   },
   "paths": {
@@ -294,6 +294,38 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/ClaimFactValue"
             }
+          },
+          "segments": {
+            "type": "array",
+            "description": "Worked-day allocation required when a dated base treatment changes inside the payroll month",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/EarningSegment"
+            }
+          }
+        }
+      },
+      "EarningSegment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "valid_from",
+          "valid_to",
+          "quantity"
+        ],
+        "properties": {
+          "valid_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "valid_to": {
+            "type": "string",
+            "format": "date"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
           }
         }
       },
@@ -398,7 +430,7 @@
           "rule_set_version": {
             "type": "string",
             "examples": [
-              "tr-2026.05"
+              "tr-2026.06"
             ]
           },
           "period": {
@@ -845,6 +877,12 @@
           "stamp_tax_exempt_amount": {
             "$ref": "#/components/schemas/Money"
           },
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EarningSegmentLineItem"
+            }
+          },
           "rule_id": {
             "type": "string"
           },
@@ -854,6 +892,57 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "EarningSegmentLineItem": {
+        "type": "object",
+        "required": [
+          "valid_from",
+          "valid_to",
+          "quantity",
+          "total_amount",
+          "sgk_base_amount",
+          "sgk_exempt_amount",
+          "income_tax_base_amount",
+          "income_tax_exempt_amount",
+          "stamp_tax_base_amount",
+          "stamp_tax_exempt_amount"
+        ],
+        "properties": {
+          "valid_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "valid_to": {
+            "type": "string",
+            "format": "date"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "total_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "sgk_base_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "sgk_exempt_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "income_tax_base_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "income_tax_exempt_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "stamp_tax_base_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "stamp_tax_exempt_amount": {
+            "$ref": "#/components/schemas/Money"
           }
         }
       },
@@ -1083,12 +1172,40 @@
       "EarningBaseTreatmentCapability": {
         "type": "object",
         "required": [
-          "kind"
+          "kind",
+          "periods"
         ],
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["included", "excluded", "per_unit_exemption"]
+            "enum": ["included", "excluded", "per_unit_exemption", "dated_per_unit_exemption"]
+          },
+          "exemption_per_unit": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EarningBaseTreatmentPeriodCapability"
+            }
+          }
+        }
+      },
+      "EarningBaseTreatmentPeriodCapability": {
+        "type": "object",
+        "required": [
+          "valid_from",
+          "valid_to",
+          "exemption_per_unit"
+        ],
+        "properties": {
+          "valid_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "valid_to": {
+            "type": "string",
+            "format": "date"
           },
           "exemption_per_unit": {
             "$ref": "#/components/schemas/Money"

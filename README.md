@@ -20,8 +20,8 @@ Stateless, config-driven Türkiye bordro hesaplama servisi.
 - dışarıdan alınan kümülatif gelir vergisi ve asgari ücret istisnası durumu (`prior_state`);
 - çağıranın uygunluğunu doğruladığı 2026 işveren SGK 2/5 puan indirimleri ve 4447 Geçici 10 kapsamındaki 06111 desteği;
 - çağıranın işyeri toplamıyla uzlaştırıp personele tahsis ettiği uygun prim günleri üzerinden 2026 asgari ücret desteği;
-- config kaynaklı nakit/ayni kazanç ayrımı, çalışılan gün veya saat miktarı ve kazanç satırı bazında SGK/GV/damga matrah istisnaları;
-- temel ücret, brüt prim/ikramiye, brüt fazla çalışma, nakit/ayni yemek ve nakit/ayni ulaşım kodları;
+- config kaynaklı nakit/ayni kazanç ayrımı, çalışılan gün veya saat miktarı, tarih dilimli günlük limitler ve kazanç satırı bazında SGK/GV/damga matrah istisnaları;
+- temel ücret, brüt prim/ikramiye, brüt fazla çalışma, nakit/işyerinde/kartla yemek ve nakit/ayni ulaşım kodları;
 - açıklamalı sonuç, uyarılar ve kural izi.
 
 06111 dışındaki istihdam teşvikleri, icra/nafaka, emekli/SGDP, çoklu işveren, geriye dönük ödeme, PDF ve MUPHB çıktısı bu sürümde uygulanmaz. Desteklenen işveren indirim/destekleri ve muhasebeci config kullanım kuralları [`config/README.md`](config/README.md) içindedir.
@@ -31,13 +31,13 @@ Stateless, config-driven Türkiye bordro hesaplama servisi.
 Önce config’i doğrula:
 
 ```bash
-go run ./cmd/bordro-api -config config/tr-2026.05.json -validate-config
+go run ./cmd/bordro-api -config config/tr-2026.06.json -validate-config
 ```
 
 API’yi başlat:
 
 ```bash
-go run ./cmd/bordro-api -config config/tr-2026.05.json -addr :8080
+go run ./cmd/bordro-api -config config/tr-2026.06.json -addr :8080
 ```
 
 Servis `POST /v1/calculate`, `POST /v1/calculate-batch`, `GET /v1/capabilities` ve `GET /healthz` endpoint’lerini açar.
@@ -50,7 +50,7 @@ Makine-okunabilir HTTP sözleşmesi [`api/openapi.json`](api/openapi.json) için
 curl -sS http://localhost:8080/v1/capabilities
 ```
 
-Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Her kazanç için miktar birimi, varsa kabul edilen azami birim tutar, nakit ödenip ödenmediği, işveren maliyetine girip girmediği, SGK/GV/damga matrah davranışları ve gerekli doğrulanmış `required_claim_facts` ilan edilir. Teşviklerde hedef işveren prim bileşenleri `applies_to`, gerekli doğrulanmış uygunluk girdileri `required_claim_facts`, kural/kaynak kimlikleri ise `rule_id` ve `source_ids` içinde gösterilir. Sabit puan indirimlerinde `rate` bulunur; kalan bakiye desteğinde oran alanı dönmez. İşyeri bazlı krediler `employer_supports` altında birim ve `unit_amount` bilgisiyle ilan edilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
+Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Her kazanç için miktar birimi, varsa kabul edilen azami birim tutar, nakit ödenip ödenmediği, işveren maliyetine girip girmediği, SGK/GV/damga matrah davranışları, tarihli istisna `periods` dizileri ve gerekli doğrulanmış `required_claim_facts` ilan edilir. Teşviklerde hedef işveren prim bileşenleri `applies_to`, gerekli doğrulanmış uygunluk girdileri `required_claim_facts`, kural/kaynak kimlikleri ise `rule_id` ve `source_ids` içinde gösterilir. Sabit puan indirimlerinde `rate` bulunur; kalan bakiye desteğinde oran alanı dönmez. İşyeri bazlı krediler `employer_supports` altında birim ve `unit_amount` bilgisiyle ilan edilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
 
 ## Render deploy
 
@@ -67,7 +67,7 @@ curl -sS http://localhost:8080/v1/calculate \
   -H 'Content-Type: application/json' \
   -d '{
     "profile_id": "tr-private-4a",
-    "rule_set_version": "tr-2026.05",
+    "rule_set_version": "tr-2026.06",
     "period": "2026-07",
     "payment_date": "2026-07-31",
     "company": {
@@ -99,9 +99,28 @@ curl -sS http://localhost:8080/v1/calculate \
 
 `earnings` içinde vergi veya SGK bayrağı gönderilmez. Bu sınıflandırmayı muhasebecinin yönettiği config içindeki `earning_types` belirler. Kullanıcı yalnızca kod, birim tutar ve miktarı gönderir; motor `amount × quantity` hesaplar. Miktarın `payment`, `worked_day` veya `hour` olduğu `/v1/capabilities` yanıtındaki `quantity_unit` alanından keşfedilir. `worked_day` miktarı `employee.days` değerini aşamaz.
 
-Aktif `tr-2026.05` paketi `base_salary`, `gross_bonus`, `overtime_pay`, `meal_allowance_cash`, `meal_benefit_in_kind`, `transport_allowance_cash`, `transport_service_in_kind` ve `transport_card_in_kind` kodlarını destekler. `overtime_pay` için `amount`, çağıran sistemin 4857 kapsamındaki çalışma türünü ve zam oranını dikkate alarak önceden hesapladığı saatlik brüt fazla çalışma tutarıdır; motor puantajdan ücret türetmez.
+Aktif `tr-2026.06` paketi `base_salary`, `gross_bonus`, `overtime_pay`, `meal_allowance_cash`, `meal_benefit_in_kind`, `meal_card_in_kind`, `transport_allowance_cash`, `transport_service_in_kind` ve `transport_card_in_kind` kodlarını destekler. `overtime_pay` için `amount`, çağıran sistemin 4857 kapsamındaki çalışma türünü ve zam oranını dikkate alarak önceden hesapladığı saatlik brüt fazla çalışma tutarıdır; motor puantajdan ücret türetmez.
 
-Nakit yemek yardımında SGK istisnası çalışılan gün başına 158 TL, gelir ve damga vergisi istisnası gün başına 300 TL’dir; aşan kısımlar ilgili matraha girer. İşyerinde ayni sağlanan yemek ile işveren servisinin tutarı net ödemeyi ve vergi/prim matrahlarını artırmaz, fakat işveren maliyetine eklenir. Nakit yol yardımı mevcut pakette tüm matrahlara dahildir. Sonuçtaki `gross_total` yalnız nakit ödenecek kazançların toplamıdır; her satırın nakit tutarı, işveren maliyeti, matraha giren ve istisna edilen bölümleri `earnings` kırılımında ayrı gösterilir. Satırdaki SGK matrahı dönem alt/üst sınırından, gelir/damga tutarları ise dönem düzeyindeki çalışan primi ve asgari ücret istisnalarından önceki sınıflandırma tutarlarıdır; nihai değerler `bases` altında yer alır.
+Nakit yemek ve yemek kartı yardımında SGK istisnası 1 Ocak–16 Nisan 2026 çalışılan günleri için 158 TL, 17 Nisan 2026 ve sonrası için 300 TL’dir. Gelir ve damga vergisi istisnası günlük 300 TL’dir; aşan kısımlar ilgili matraha girer. İşyerinde veya müştemilatında işverenin kendi imkânıyla ya da dışarıdan hizmet alarak sağladığı yemek, `workplace_or_annex_meal_service_provided=true` doğrulandığında SGK matrahından tamamen hariçtir. İşveren servisinin tutarı da net ödemeyi ve vergi/prim matrahlarını artırmaz, fakat işveren maliyetine eklenir. Nakit yol yardımı mevcut pakette tüm matrahlara dahildir. Sonuçtaki `gross_total` yalnız nakit ödenecek kazançların toplamıdır; her satırın nakit tutarı, işveren maliyeti, matraha giren ve istisna edilen bölümleri `earnings` kırılımında ayrı gösterilir. Satırdaki SGK matrahı dönem alt/üst sınırından, gelir/damga tutarları ise dönem düzeyindeki çalışan primi ve asgari ücret istisnalarından önceki sınıflandırma tutarlarıdır; nihai değerler `bases` altında yer alır.
+
+Ocak–Mart ve Mayıs–Aralık aylarında motor doğru SGK dilimini `period` üzerinden kendisi seçer. Nisan 2026 iki kural dilimine bölündüğü için çağıran sistem fiilî çalışma günlerini çakışmasız `segments` dizisiyle tahsis etmelidir; segment miktarları toplamı kazanç `quantity` değerine eşit olmalıdır:
+
+```json
+{
+  "code": "meal_allowance_cash",
+  "amount": "350.00",
+  "quantity": 20,
+  "facts": {
+    "workplace_meal_not_provided": true
+  },
+  "segments": [
+    { "valid_from": "2026-04-01", "valid_to": "2026-04-16", "quantity": 10 },
+    { "valid_from": "2026-04-17", "valid_to": "2026-04-30", "quantity": 10 }
+  ]
+}
+```
+
+Yemek kartı/çeki/kuponu `meal_card_in_kind` koduyla nakit dışı menfaat olarak gönderilir. İşyeri yemeği verilmediği, kullanımın yemekle sınırlı olduğu ve giderin belgelendirildiği `facts` içinde doğrulanır. Sonuç, Nisan geçişinde her segmentin SGK/GV/damga matrah ve istisna tutarlarını `earnings[].segments` altında ayrıca döndürür.
 
 Toplu taşıma kartı/bileti için KDV hariç günlük tutar en fazla 158 TL olabilir. İşveren servis sağlamadığını, kullanımın toplu taşımayla sınırlandığını, harcamanın belgelendirildiğini ve tutarın indirilebilir KDV’yi içermediğini `facts` içinde doğrular:
 

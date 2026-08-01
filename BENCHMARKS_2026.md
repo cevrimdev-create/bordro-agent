@@ -96,6 +96,18 @@ Bu sıra [SGK 2011/45 Genelgesi](https://destekal.sgk.gov.tr/dokumanlar/2011-45.
 
 [7573 sayılı Kanun](https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/bdf52380-b42e-40d5-b616-97b8bdbeaccd.htm) formülü doğrudan `uygun gün × 42,33 TL` olarak kurar. SGK sayfasındaki aylık `1.270 TL` özeti tam liraya yuvarlatılmış gösterimdir; 30 günlük kanuni çarpım `1.269,90 TL` olduğu için benchmark bu kesin tutarı kullanır. Ayrıca 2 puan MYÖ indirimiyle birlikte uygulama testinde önce 660,60 TL teşvik, sonra 1.269,90 TL destek düşülerek toplam maliyet 38.944,13 TL olarak doğrulanır.
 
+## 2026 yemek bedeli geçiş benchmarkı
+
+`tr-2026.06` için günlük 350 TL nakit yemek yardımının 20 çalışılan güne uygulandığı üç SGK senaryosu sabit test edilir:
+
+| Dönem | Gün dağılımı | SGK’dan istisna | SGK matrahına giren yemek |
+|---|---|---:|---:|
+| Ocak 2026 | 20 × 158 TL sınır | 3.160,00 | 3.840,00 |
+| Nisan 2026 | 10 gün × 158 TL + 10 gün × 300 TL | 4.580,00 | 2.420,00 |
+| Mayıs 2026 | 20 × 300 TL sınır | 6.000,00 | 1.000,00 |
+
+Nisan vakası iki tarih segmentiyle hesaplanır ve segment matrahlarının toplamı satır sonucuyla tam eşleşir. Aynı tarihli SGK limiti `meal_card_in_kind` için de test edilir; kart değeri işveren maliyetine girerken `gross_total` içindeki nakit brütü artırmaz. Dayanak [7577 sayılı Kanun m.10](https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/b462ed83-523b-4301-a0ba-e50b92580ea7.htm) ve 17 Nisan 2026’dan itibaren nakit/kart/kupon uygulamasını açıklayan [SGK 2026/12 Genelgesidir](https://www.lexpera.com.tr/resmi-gazete/metin/yemek-bedeli-konulu-07-05-2026-tarihli-ve-2026-12-sayili-genelge).
+
 ## 50.000 TL için 12 aylık kümülatif seri
 
 Bu seri, yalnızca tek aylık net ücreti değil, kümülatif gelir vergisi ve asgari ücret istisnasının yıl içinde nasıl değiştiğini kontrol eder. Temmuzda asgari ücret istisnasının 4.537,75 TL’ye, ağustostan itibaren 5.615,10 TL’ye çıkması ayrı bir asgari ücret istisnası kümülatif matrahı tutulmasının kritik olduğunu gösterir.

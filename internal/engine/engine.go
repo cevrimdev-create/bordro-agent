@@ -95,10 +95,11 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		}
 		rule, _ := e.config.EarningType(earning.Code)
 		field := fmt.Sprintf("earnings[%d]", index)
-		amount, err := checkedMulInt(earning.Amount, earning.Quantity, field+".quantity")
+		calculated, err := calculateEarningAmounts(rule, earning, in.Period, field)
 		if err != nil {
 			return domain.CalculationResult{}, err
 		}
+		amount := calculated.TotalAmount
 		cashPayableAmount := money.Money(0)
 		if rule.IsCashPayable() {
 			cashPayableAmount = amount
@@ -115,18 +116,12 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 				return domain.CalculationResult{}, err
 			}
 		}
-		sgkBaseAmount, sgkExemptAmount, err := earningBaseAmounts(rule.BaseTreatment(rules.EarningBaseSGK), amount, earning.Quantity, field+".sgk_base")
-		if err != nil {
-			return domain.CalculationResult{}, err
-		}
-		incomeTaxBaseAmount, incomeTaxExemptAmount, err := earningBaseAmounts(rule.BaseTreatment(rules.EarningBaseIncomeTax), amount, earning.Quantity, field+".income_tax_base")
-		if err != nil {
-			return domain.CalculationResult{}, err
-		}
-		stampTaxBaseAmount, stampTaxExemptAmount, err := earningBaseAmounts(rule.BaseTreatment(rules.EarningBaseStampTax), amount, earning.Quantity, field+".stamp_tax_base")
-		if err != nil {
-			return domain.CalculationResult{}, err
-		}
+		sgkBaseAmount := calculated.SGKBaseAmount
+		sgkExemptAmount := calculated.SGKExemptAmount
+		incomeTaxBaseAmount := calculated.IncomeTaxBaseAmount
+		incomeTaxExemptAmount := calculated.IncomeTaxExemptAmount
+		stampTaxBaseAmount := calculated.StampTaxBaseAmount
+		stampTaxExemptAmount := calculated.StampTaxExemptAmount
 		rawSGKBase, err = checkedAdd(rawSGKBase, sgkBaseAmount, field+".sgk_base")
 		if err != nil {
 			return domain.CalculationResult{}, err
@@ -155,6 +150,7 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 			IncomeTaxExemptAmount: incomeTaxExemptAmount,
 			StampTaxBaseAmount:    stampTaxBaseAmount,
 			StampTaxExemptAmount:  stampTaxExemptAmount,
+			Segments:              calculated.Segments,
 			RuleID:                rule.RuleID,
 			SourceIDs:             rule.SourceIDs(),
 		})
@@ -486,6 +482,121 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 	return result, nil
 }
 
+type calculatedEarningAmounts struct {
+	TotalAmount           money.Money
+	SGKBaseAmount         money.Money
+	SGKExemptAmount       money.Money
+	IncomeTaxBaseAmount   money.Money
+	IncomeTaxExemptAmount money.Money
+	StampTaxBaseAmount    money.Money
+	StampTaxExemptAmount  money.Money
+	Segments              []domain.EarningSegmentLineItem
+}
+
+func calculateEarningAmounts(rule rules.EarningType, earning domain.Earning, period, field string) (calculatedEarningAmounts, error) {
+	if len(earning.Segments) == 0 {
+		amount, err := checkedMulInt(earning.Amount, earning.Quantity, field+".quantity")
+		if err != nil {
+			return calculatedEarningAmounts{}, err
+		}
+		from, to, err := payrollMonthRange(period)
+		if err != nil {
+			return calculatedEarningAmounts{}, err
+		}
+		sgkBase, sgkExempt, err := earningBaseAmountsForRange(rule.BaseTreatment(rules.EarningBaseSGK), amount, earning.Quantity, from, to, field+".sgk_base")
+		if err != nil {
+			return calculatedEarningAmounts{}, err
+		}
+		incomeBase, incomeExempt, err := earningBaseAmountsForRange(rule.BaseTreatment(rules.EarningBaseIncomeTax), amount, earning.Quantity, from, to, field+".income_tax_base")
+		if err != nil {
+			return calculatedEarningAmounts{}, err
+		}
+		stampBase, stampExempt, err := earningBaseAmountsForRange(rule.BaseTreatment(rules.EarningBaseStampTax), amount, earning.Quantity, from, to, field+".stamp_tax_base")
+		if err != nil {
+			return calculatedEarningAmounts{}, err
+		}
+		return calculatedEarningAmounts{
+			TotalAmount:           amount,
+			SGKBaseAmount:         sgkBase,
+			SGKExemptAmount:       sgkExempt,
+			IncomeTaxBaseAmount:   incomeBase,
+			IncomeTaxExemptAmount: incomeExempt,
+			StampTaxBaseAmount:    stampBase,
+			StampTaxExemptAmount:  stampExempt,
+		}, nil
+	}
+
+	result := calculatedEarningAmounts{Segments: make([]domain.EarningSegmentLineItem, 0, len(earning.Segments))}
+	for index, segment := range earning.Segments {
+		segmentField := fmt.Sprintf("%s.segments[%d]", field, index)
+		from, fromErr := time.Parse("2006-01-02", segment.ValidFrom)
+		to, toErr := time.Parse("2006-01-02", segment.ValidTo)
+		if fromErr != nil || toErr != nil {
+			return calculatedEarningAmounts{}, fmt.Errorf("%s: invalid earning segment date", segmentField)
+		}
+		amount, err := checkedMulInt(earning.Amount, segment.Quantity, segmentField+".quantity")
+		if err != nil {
+			return calculatedEarningAmounts{}, err
+		}
+		sgkBase, sgkExempt, err := earningBaseAmountsForRange(rule.BaseTreatment(rules.EarningBaseSGK), amount, segment.Quantity, from, to, segmentField+".sgk_base")
+		if err != nil {
+			return calculatedEarningAmounts{}, err
+		}
+		incomeBase, incomeExempt, err := earningBaseAmountsForRange(rule.BaseTreatment(rules.EarningBaseIncomeTax), amount, segment.Quantity, from, to, segmentField+".income_tax_base")
+		if err != nil {
+			return calculatedEarningAmounts{}, err
+		}
+		stampBase, stampExempt, err := earningBaseAmountsForRange(rule.BaseTreatment(rules.EarningBaseStampTax), amount, segment.Quantity, from, to, segmentField+".stamp_tax_base")
+		if err != nil {
+			return calculatedEarningAmounts{}, err
+		}
+		for _, accumulator := range []struct {
+			target *money.Money
+			value  money.Money
+		}{
+			{target: &result.TotalAmount, value: amount},
+			{target: &result.SGKBaseAmount, value: sgkBase},
+			{target: &result.SGKExemptAmount, value: sgkExempt},
+			{target: &result.IncomeTaxBaseAmount, value: incomeBase},
+			{target: &result.IncomeTaxExemptAmount, value: incomeExempt},
+			{target: &result.StampTaxBaseAmount, value: stampBase},
+			{target: &result.StampTaxExemptAmount, value: stampExempt},
+		} {
+			*accumulator.target, err = checkedAdd(*accumulator.target, accumulator.value, segmentField)
+			if err != nil {
+				return calculatedEarningAmounts{}, err
+			}
+		}
+		result.Segments = append(result.Segments, domain.EarningSegmentLineItem{
+			ValidFrom:             segment.ValidFrom,
+			ValidTo:               segment.ValidTo,
+			Quantity:              segment.Quantity,
+			TotalAmount:           amount,
+			SGKBaseAmount:         sgkBase,
+			SGKExemptAmount:       sgkExempt,
+			IncomeTaxBaseAmount:   incomeBase,
+			IncomeTaxExemptAmount: incomeExempt,
+			StampTaxBaseAmount:    stampBase,
+			StampTaxExemptAmount:  stampExempt,
+		})
+	}
+	return result, nil
+}
+
+func earningBaseAmountsForRange(treatment rules.EarningBaseTreatment, amount money.Money, quantity int64, from, to time.Time, field string) (money.Money, money.Money, error) {
+	if treatment.Kind == rules.EarningBaseTreatmentDatedPerUnitExemption {
+		period, exists := treatment.PeriodForRange(from, to)
+		if !exists {
+			return 0, 0, fmt.Errorf("%s: earning segment is not covered by one dated treatment period", field)
+		}
+		treatment = rules.EarningBaseTreatment{
+			Kind:             rules.EarningBaseTreatmentPerUnitExemption,
+			ExemptionPerUnit: period.ExemptionPerUnit,
+		}
+	}
+	return earningBaseAmounts(treatment, amount, quantity, field)
+}
+
 func earningBaseAmounts(treatment rules.EarningBaseTreatment, amount money.Money, quantity int64, field string) (money.Money, money.Money, error) {
 	switch treatment.Kind {
 	case rules.EarningBaseTreatmentIncluded:
@@ -506,6 +617,14 @@ func earningBaseAmounts(treatment rules.EarningBaseTreatment, amount money.Money
 	default:
 		return 0, 0, fmt.Errorf("%s: unsupported earning base treatment %q", field, treatment.Kind)
 	}
+}
+
+func payrollMonthRange(period string) (time.Time, time.Time, error) {
+	start, err := time.Parse("2006-01", period)
+	if err != nil {
+		return time.Time{}, time.Time{}, fmt.Errorf("invalid payroll period %q", period)
+	}
+	return start, start.AddDate(0, 1, -1), nil
 }
 
 // CalculateBatch validates the complete workplace-period allocation before it
@@ -916,6 +1035,9 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 				add("earning_unit_amount_exceeds_limit", field+".amount", "kazanç birim tutarı config üst sınırını aşıyor")
 			}
 			validateEarningFacts(earning, earningRule, field, add)
+			if periodErr == nil {
+				validateEarningSegments(earning, earningRule, periodTime, field, add)
+			}
 		}
 		if earning.Amount < 0 {
 			add("invalid_amount", field+".amount", "kazanç tutarı negatif olamaz")
@@ -939,6 +1061,85 @@ func validateEarningFacts(earning domain.Earning, rule rules.EarningType, field 
 		unsatisfied: "earning_fact_not_satisfied",
 		unknown:     "unknown_earning_fact",
 	})
+}
+
+func validateEarningSegments(earning domain.Earning, rule rules.EarningType, periodStart time.Time, field string, add func(string, string, string)) {
+	periodEnd := periodStart.AddDate(0, 1, -1)
+	requiresSegments := false
+	if rule.HasDatedBaseTreatment() {
+		for _, base := range []string{rules.EarningBaseSGK, rules.EarningBaseIncomeTax, rules.EarningBaseStampTax} {
+			treatment := rule.BaseTreatment(base)
+			if treatment.Kind != rules.EarningBaseTreatmentDatedPerUnitExemption {
+				continue
+			}
+			if _, covered := treatment.PeriodForRange(periodStart, periodEnd); !covered {
+				requiresSegments = true
+				break
+			}
+		}
+	}
+	if len(earning.Segments) == 0 {
+		if requiresSegments {
+			add("earning_segments_required", field+".segments", "kazanç ay içinde değişen config kuralı için tarih segmentleriyle gönderilmelidir")
+		}
+		return
+	}
+	if rule.EffectiveQuantityUnit() != rules.EarningQuantityUnitWorkedDay {
+		add("earning_segments_not_supported", field+".segments", "tarih segmentleri yalnız worked_day kazançlarında kullanılabilir")
+		return
+	}
+
+	var quantityTotal int64
+	var previousTo time.Time
+	for index, segment := range earning.Segments {
+		segmentField := fmt.Sprintf("%s.segments[%d]", field, index)
+		from, fromErr := time.Parse("2006-01-02", segment.ValidFrom)
+		to, toErr := time.Parse("2006-01-02", segment.ValidTo)
+		if fromErr != nil {
+			add("invalid_earning_segment_date", segmentField+".valid_from", "valid_from YYYY-MM-DD olmalıdır")
+		}
+		if toErr != nil {
+			add("invalid_earning_segment_date", segmentField+".valid_to", "valid_to YYYY-MM-DD olmalıdır")
+		}
+		if segment.Quantity <= 0 {
+			add("invalid_range", segmentField+".quantity", "segment quantity pozitif olmalıdır")
+		} else if quantityTotal > int64(1<<63-1)-segment.Quantity {
+			add("amount_out_of_range", segmentField+".quantity", "segment quantity toplamı desteklenen aralığı aşıyor")
+		} else {
+			quantityTotal += segment.Quantity
+		}
+		if fromErr != nil || toErr != nil {
+			continue
+		}
+		if from.After(to) {
+			add("invalid_earning_segment_range", segmentField+".valid_to", "valid_to valid_from tarihinden önce olamaz")
+			continue
+		}
+		if from.Before(periodStart) || to.After(periodEnd) {
+			add("earning_segment_period_mismatch", segmentField, "segment tarihleri hesaplanan payroll ayı içinde olmalıdır")
+		}
+		if !previousTo.IsZero() && !from.After(previousTo) {
+			add("overlapping_earning_segments", segmentField+".valid_from", "kazanç segmentleri kronolojik ve çakışmasız olmalıdır")
+		}
+		previousTo = to
+		calendarDays := int64(to.Sub(from).Hours()/24) + 1
+		if segment.Quantity > calendarDays {
+			add("invalid_range", segmentField+".quantity", "segment quantity tarih aralığındaki takvim günü sayısını aşamaz")
+		}
+		for _, base := range []string{rules.EarningBaseSGK, rules.EarningBaseIncomeTax, rules.EarningBaseStampTax} {
+			treatment := rule.BaseTreatment(base)
+			if treatment.Kind != rules.EarningBaseTreatmentDatedPerUnitExemption {
+				continue
+			}
+			if _, covered := treatment.PeriodForRange(from, to); !covered {
+				add("earning_segment_crosses_rule_boundary", segmentField, "segment tek bir config yürürlük dilimi içinde kalmalıdır")
+				break
+			}
+		}
+	}
+	if quantityTotal != earning.Quantity {
+		add("earning_segment_quantity_mismatch", field+".segments", "segment quantity toplamı earning quantity ile eşleşmelidir")
+	}
 }
 
 func validateIncentiveClaimFacts(claim domain.IncentiveClaim, incentive rules.IncentiveRule, field string, add func(string, string, string)) {

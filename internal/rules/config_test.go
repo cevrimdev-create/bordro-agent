@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cevrim/bordro-agent/internal/money"
 )
@@ -191,6 +192,118 @@ func TestLoadTransportCardEarningContract(t *testing.T) {
 	if got := transport.BaseTreatment(EarningBaseIncomeTax); got.Kind != EarningBaseTreatmentPerUnitExemption || got.ExemptionPerUnit.String() != "158.00" {
 		t.Fatalf("unexpected transport income-tax treatment: %#v", got)
 	}
+}
+
+func TestLoadDatedMealExemptionContract(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.06.json"))
+	if err != nil {
+		t.Fatalf("load dated meal config: %v", err)
+	}
+	if config.RuleSetVersion != "tr-2026.06" || len(config.EarningTypes) != 9 {
+		t.Fatalf("unexpected dated meal config identity: %#v", config)
+	}
+	meal, exists := config.EarningType("meal_allowance_cash")
+	if !exists {
+		t.Fatal("meal_allowance_cash not found")
+	}
+	sgk := meal.BaseTreatment(EarningBaseSGK)
+	if sgk.Kind != EarningBaseTreatmentDatedPerUnitExemption || len(sgk.Periods) != 2 {
+		t.Fatalf("unexpected dated SGK treatment: %#v", sgk)
+	}
+	if sgk.Periods[0].ValidTo != "2026-04-16" || sgk.Periods[0].ExemptionPerUnit.String() != "158.00" || sgk.Periods[1].ValidFrom != "2026-04-17" || sgk.Periods[1].ExemptionPerUnit.String() != "300.00" {
+		t.Fatalf("unexpected SGK periods: %#v", sgk.Periods)
+	}
+	mealCard, exists := config.EarningType("meal_card_in_kind")
+	if !exists || mealCard.IsCashPayable() || len(mealCard.RequiredClaimFacts) != 3 {
+		t.Fatalf("unexpected meal card contract: %#v", mealCard)
+	}
+	mayFrom, _ := time.Parse("2006-01-02", "2026-05-01")
+	mayTo, _ := time.Parse("2006-01-02", "2026-05-31")
+	period, covered := sgk.PeriodForRange(mayFrom, mayTo)
+	if !covered || period.ExemptionPerUnit.String() != "300.00" {
+		t.Fatalf("May is not covered by 300 TL period: %#v", period)
+	}
+	aprilFrom, _ := time.Parse("2006-01-02", "2026-04-01")
+	aprilTo, _ := time.Parse("2006-01-02", "2026-04-30")
+	if _, covered := sgk.PeriodForRange(aprilFrom, aprilTo); covered {
+		t.Fatal("April transition month must not resolve to one SGK period")
+	}
+}
+
+func TestValidateDatedEarningTreatmentPeriods(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.06.json"))
+	if err != nil {
+		t.Fatalf("load dated meal config: %v", err)
+	}
+
+	tests := []struct {
+		name   string
+		mutate func(*EarningBaseTreatment)
+		want   string
+	}{
+		{
+			name: "gap",
+			mutate: func(treatment *EarningBaseTreatment) {
+				treatment.Periods[1].ValidFrom = "2026-04-18"
+			},
+			want: "must immediately follow the previous period",
+		},
+		{
+			name: "overlap",
+			mutate: func(treatment *EarningBaseTreatment) {
+				treatment.Periods[1].ValidFrom = "2026-04-16"
+			},
+			want: "must immediately follow the previous period",
+		},
+		{
+			name: "does not start at config boundary",
+			mutate: func(treatment *EarningBaseTreatment) {
+				treatment.Periods[0].ValidFrom = "2026-01-02"
+			},
+			want: "periods must start at config valid_from",
+		},
+		{
+			name: "does not end at config boundary",
+			mutate: func(treatment *EarningBaseTreatment) {
+				treatment.Periods[1].ValidTo = "2026-12-30"
+			},
+			want: "periods must end at config valid_to",
+		},
+		{
+			name: "zero amount",
+			mutate: func(treatment *EarningBaseTreatment) {
+				treatment.Periods[0].ExemptionPerUnit = 0
+			},
+			want: "exemption_per_unit must be positive",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			invalid := config
+			invalid.EarningTypes = append([]EarningType(nil), config.EarningTypes...)
+			meal := invalid.EarningTypes[3]
+			treatments := *meal.BaseTreatments
+			sgk := treatments.SGK
+			sgk.Periods = append([]EarningBaseTreatmentPeriod(nil), sgk.Periods...)
+			test.mutate(&sgk)
+			treatments.SGK = sgk
+			meal.BaseTreatments = &treatments
+			invalid.EarningTypes[3] = meal
+			if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("unexpected validation error: %v", err)
+			}
+		})
+	}
+
+	t.Run("dated treatment requires worked-day quantity", func(t *testing.T) {
+		invalid := config
+		invalid.EarningTypes = append([]EarningType(nil), config.EarningTypes...)
+		invalid.EarningTypes[3].QuantityUnit = EarningQuantityUnitPayment
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "dated base treatments require worked_day") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
 }
 
 func TestValidateSchema2EarningTreatments(t *testing.T) {
