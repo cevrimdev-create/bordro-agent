@@ -1,0 +1,395 @@
+{
+  "schema_version": "2",
+  "profile_id": "tr-private-4a",
+  "rule_set_version": "tr-2026.04",
+  "valid_from": "2026-01-01",
+  "valid_to": "2026-12-31",
+  "currency": "TRY",
+  "rounding": {
+    "money": "0.01",
+    "mode": "half_up"
+  },
+  "parameters": {
+    "monthly_gross_minimum_wage": "33030.00",
+    "daily_sgk_base_minimum": "1101.00",
+    "daily_sgk_base_maximum": "9909.00",
+    "employee_sgk_rate": "0.14",
+    "employee_unemployment_rate": "0.01",
+    "employer_long_term_rate": "0.12",
+    "employer_health_rate": "0.075",
+    "employer_short_term_rate": "0.0225",
+    "employer_unemployment_rate": "0.02",
+    "stamp_tax_rate": "0.00759"
+  },
+  "rule_refs": {
+    "employee_sgk": {
+      "id": "tr-2026.4a.employee_sgk",
+      "source_id": "sgk-rates-2026"
+    },
+    "employee_unemployment": {
+      "id": "tr-2026.4a.employee_unemployment",
+      "source_id": "sgk-rates-2026"
+    },
+    "employer_long_term": {
+      "id": "tr-2026.4a.employer.long_term",
+      "source_id": "sgk-rates-2026"
+    },
+    "employer_health": {
+      "id": "tr-2026.4a.employer.health",
+      "source_id": "sgk-rates-2026"
+    },
+    "employer_short_term": {
+      "id": "tr-2026.4a.employer.short_term",
+      "source_id": "sgk-rates-2026"
+    },
+    "employer_unemployment": {
+      "id": "tr-2026.4a.employer.unemployment",
+      "source_id": "sgk-rates-2026"
+    },
+    "employer_total_cost": {
+      "id": "tr-2026.4a.employer.total_cost",
+      "source_id": "sgk-rates-2026"
+    },
+    "income_tax": {
+      "id": "tr-2026.4a.income_tax",
+      "source_id": "gib-income-tax-2026"
+    },
+    "minimum_wage_income_tax_exemption": {
+      "id": "tr-2026.minimum_wage.income_tax_exemption",
+      "source_id": "gib-minimum-wage-2026"
+    },
+    "stamp_tax": {
+      "id": "tr-2026.4a.stamp_tax",
+      "source_id": "gib-stamp-tax-2026"
+    },
+    "minimum_wage_stamp_tax_exemption": {
+      "id": "tr-2026.minimum_wage.stamp_tax_exemption",
+      "source_id": "gib-minimum-wage-2026"
+    }
+  },
+  "earning_types": [
+    {
+      "code": "base_salary",
+      "description": "Aylık brüt ücret",
+      "quantity_unit": "payment",
+      "cash_payable": true,
+      "base_treatments": {
+        "sgk": { "kind": "included" },
+        "income_tax": { "kind": "included" },
+        "stamp_tax": { "kind": "included" }
+      },
+      "employer_cost": true,
+      "rule_id": "tr-2026.4a.earning.base_salary",
+      "source_id": "sgk-pek-2026"
+    },
+    {
+      "code": "gross_bonus",
+      "description": "Brüt prim/ikramiye",
+      "quantity_unit": "payment",
+      "cash_payable": true,
+      "base_treatments": {
+        "sgk": { "kind": "included" },
+        "income_tax": { "kind": "included" },
+        "stamp_tax": { "kind": "included" }
+      },
+      "employer_cost": true,
+      "rule_id": "tr-2026.4a.earning.gross_bonus",
+      "source_id": "sgk-pek-2026"
+    },
+    {
+      "code": "overtime_pay",
+      "description": "Çağıran sistemce hesaplanmış brüt fazla çalışma ücreti",
+      "quantity_unit": "hour",
+      "cash_payable": true,
+      "base_treatments": {
+        "sgk": { "kind": "included" },
+        "income_tax": { "kind": "included" },
+        "stamp_tax": { "kind": "included" }
+      },
+      "employer_cost": true,
+      "rule_id": "tr-2026.4857.41.earning.overtime_pay",
+      "source_id": "csgb-labor-law-4857",
+      "additional_source_ids": [
+        "sgk-pek-2026",
+        "gib-wage-income-2026",
+        "gib-stamp-tax-2026"
+      ]
+    },
+    {
+      "code": "meal_allowance_cash",
+      "description": "İşyerinde yemek verilmeyen çalışana nakden ödenen yemek bedeli",
+      "quantity_unit": "worked_day",
+      "cash_payable": true,
+      "base_treatments": {
+        "sgk": {
+          "kind": "per_unit_exemption",
+          "exemption_per_unit": "158.00"
+        },
+        "income_tax": {
+          "kind": "per_unit_exemption",
+          "exemption_per_unit": "300.00"
+        },
+        "stamp_tax": {
+          "kind": "per_unit_exemption",
+          "exemption_per_unit": "300.00"
+        }
+      },
+      "employer_cost": true,
+      "rule_id": "tr-2026.earning.meal_allowance_cash",
+      "source_id": "sgk-pek-2026",
+      "additional_source_ids": [
+        "gib-wage-income-2026",
+        "gib-stamp-ruling-meal"
+      ]
+    },
+    {
+      "code": "meal_benefit_in_kind",
+      "description": "İşyerinde veya müştemilatında ayni olarak sağlanan yemek",
+      "quantity_unit": "worked_day",
+      "cash_payable": false,
+      "base_treatments": {
+        "sgk": { "kind": "excluded" },
+        "income_tax": { "kind": "excluded" },
+        "stamp_tax": { "kind": "excluded" }
+      },
+      "employer_cost": true,
+      "rule_id": "tr-2026.earning.meal_benefit_in_kind",
+      "source_id": "gib-wage-income-2026",
+      "additional_source_ids": [
+        "sgk-pek-2026",
+        "gib-stamp-ruling-meal"
+      ]
+    },
+    {
+      "code": "transport_allowance_cash",
+      "description": "Çalışana nakden ödenen işe geliş-gidiş yol yardımı",
+      "quantity_unit": "worked_day",
+      "cash_payable": true,
+      "base_treatments": {
+        "sgk": { "kind": "included" },
+        "income_tax": { "kind": "included" },
+        "stamp_tax": { "kind": "included" }
+      },
+      "employer_cost": true,
+      "rule_id": "tr-2026.earning.transport_allowance_cash",
+      "source_id": "sgk-pek-2026",
+      "additional_source_ids": [
+        "gib-wage-income-2026",
+        "gib-stamp-tax-2026"
+      ]
+    },
+    {
+      "code": "transport_service_in_kind",
+      "description": "İşveren tarafından toplu taşıma servisi olarak sağlanan ayni menfaat",
+      "quantity_unit": "worked_day",
+      "cash_payable": false,
+      "base_treatments": {
+        "sgk": { "kind": "excluded" },
+        "income_tax": { "kind": "excluded" },
+        "stamp_tax": { "kind": "excluded" }
+      },
+      "employer_cost": true,
+      "rule_id": "tr-2026.earning.transport_service_in_kind",
+      "source_id": "gib-wage-income-2026",
+      "additional_source_ids": [
+        "sgk-pek-2026"
+      ]
+    }
+  ],
+  "incentives": [
+    {
+      "code": "sgk_employer_2_points",
+      "description": "İmalat dışı özel sektör için işveren MYÖ primi 2 puan indirimi",
+      "kind": "employer_long_term_rate_reduction",
+      "rate": "0.02",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "requires_manufacturing": false,
+      "mutually_exclusive_group": "employer_long_term_rate_reduction",
+      "rule_id": "tr-2026.incentive.sgk.employer.long_term.2_points",
+      "source_id": "sgk-incentives-2026"
+    },
+    {
+      "code": "sgk_employer_5_points_manufacturing",
+      "description": "İmalat sektörü için işveren MYÖ primi 5 puan indirimi",
+      "kind": "employer_long_term_rate_reduction",
+      "rate": "0.05",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "requires_manufacturing": true,
+      "mutually_exclusive_group": "employer_long_term_rate_reduction",
+      "rule_id": "tr-2026.incentive.sgk.employer.long_term.5_points_manufacturing",
+      "source_id": "sgk-incentives-2026"
+    },
+    {
+      "code": "sgk_06111",
+      "description": "4447 Geçici 10 (06111) kapsamında kalan işveren SGK payı desteği",
+      "kind": "employer_premium_remaining_balance_coverage",
+      "applies_to": [
+        "employer_long_term",
+        "employer_health",
+        "employer_short_term"
+      ],
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        { "code": "hire_date_in_legal_window", "type": "boolean", "expected_boolean": true },
+        { "code": "age_over_18_at_hire", "type": "boolean", "expected_boolean": true },
+        { "code": "unemployed_previous_six_months", "type": "boolean", "expected_boolean": true },
+        { "code": "additional_to_average_headcount", "type": "boolean", "expected_boolean": true },
+        { "code": "actually_worked", "type": "boolean", "expected_boolean": true },
+        { "code": "eligible_insurance_document_type", "type": "boolean", "expected_boolean": true },
+        { "code": "declaration_submitted_on_time", "type": "boolean", "expected_boolean": true },
+        { "code": "premiums_paid_on_time", "type": "boolean", "expected_boolean": true },
+        {
+          "code": "sgk_debt_status",
+          "type": "enum",
+          "allowed_values": ["clear", "restructured_current"]
+        },
+        { "code": "no_unregistered_employment_finding", "type": "boolean", "expected_boolean": true },
+        { "code": "support_period_active", "type": "boolean", "expected_boolean": true }
+      ],
+      "mutually_exclusive_group": "sgk_06111_remaining_balance_coverage",
+      "rule_id": "tr-2026.incentive.4447.temporary_10.06111",
+      "source_id": "sgk-incentives-2026",
+      "additional_source_ids": ["sgk-circular-2011-45"]
+    }
+  ],
+  "employer_supports": [
+    {
+      "code": "minimum_wage_support_2026",
+      "description": "5510 Geçici 112 kapsamında 2026 asgari ücret desteği",
+      "kind": "per_allocated_eligible_premium_day_credit",
+      "unit": "eligible_premium_day",
+      "unit_amount": "42.33",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        {
+          "code": "eligibility_basis",
+          "type": "enum",
+          "allowed_values": [
+            "existing_standard_1300",
+            "existing_collective_agreement_2600",
+            "existing_lignite_hard_coal_3467",
+            "new_2026_workplace_no_threshold"
+          ]
+        },
+        { "code": "allocated_days_reconciled_with_workplace_total", "type": "boolean", "expected_boolean": true },
+        { "code": "not_5335_public_entity", "type": "boolean", "expected_boolean": true },
+        { "code": "declaration_submitted_on_time", "type": "boolean", "expected_boolean": true },
+        { "code": "premiums_paid_on_time", "type": "boolean", "expected_boolean": true },
+        {
+          "code": "sgk_debt_status",
+          "type": "enum",
+          "allowed_values": ["clear", "restructured_current"]
+        },
+        { "code": "minimum_employee_count_condition_satisfied", "type": "boolean", "expected_boolean": true },
+        { "code": "no_unregistered_employment_finding", "type": "boolean", "expected_boolean": true },
+        { "code": "no_fake_insured_finding", "type": "boolean", "expected_boolean": true },
+        {
+          "code": "earnings_understatement_status",
+          "type": "enum",
+          "allowed_values": ["none", "corrected_within_notice_period"]
+        }
+      ],
+      "rule_id": "tr-2026.support.minimum_wage.5510.temporary_112",
+      "source_id": "sgk-incentives-2026",
+      "additional_source_ids": ["tbmm-law-7573"]
+    }
+  ],
+  "income_tax_brackets": [
+    {
+      "up_to": "190000.00",
+      "rate": "0.15",
+      "rule_id": "tr-2026.income_tax.wage_bracket.1",
+      "source_id": "gib-income-tax-2026"
+    },
+    {
+      "up_to": "400000.00",
+      "rate": "0.20",
+      "rule_id": "tr-2026.income_tax.wage_bracket.2",
+      "source_id": "gib-income-tax-2026"
+    },
+    {
+      "up_to": "1500000.00",
+      "rate": "0.27",
+      "rule_id": "tr-2026.income_tax.wage_bracket.3",
+      "source_id": "gib-income-tax-2026"
+    },
+    {
+      "up_to": "5300000.00",
+      "rate": "0.35",
+      "rule_id": "tr-2026.income_tax.wage_bracket.4",
+      "source_id": "gib-income-tax-2026"
+    },
+    {
+      "up_to": null,
+      "rate": "0.40",
+      "rule_id": "tr-2026.income_tax.wage_bracket.5",
+      "source_id": "gib-income-tax-2026"
+    }
+  ],
+  "sources": [
+    {
+      "id": "csgb-minimum-wage-2026",
+      "url": "https://www.csgb.gov.tr/tr/haberler/2026-yilinda-gecerli-olacak-yeni-asgari-ucret-28-bin-75-lira-olarak-belirlendi/",
+      "retrieved_at": "2026-07-31"
+    },
+    {
+      "id": "csgb-labor-law-4857",
+      "url": "https://www.csgb.gov.tr/Media/crldhi51/4857-say%C4%B1l%C4%B1-i%C5%9F-kanunu.pdf",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "sgk-rates-2026",
+      "url": "https://www.sgk.gov.tr/Content/Post/c7812ea8-5087-413f-aeb5-d3c1d153e11a/Isveren-Prim-Oranlari-2026-01-13-04-52-38",
+      "retrieved_at": "2026-07-31"
+    },
+    {
+      "id": "sgk-pek-2026",
+      "url": "https://www.sgk.gov.tr/Content/Post/2e0c9e1a-2cfe-4456-af10-49d3de0c58ba/Prime-Esas-Kazanc-Miktarlari-2026-01-14-10-35-39",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "gib-wage-income-2026",
+      "url": "https://www.gib.gov.tr/vergi-konulari/1_bireysel/11_ucret_geliri/11",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "gib-stamp-ruling-meal",
+      "url": "https://gib.gov.tr/mevzuat/kanun/438/ozelge/38543",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "gib-minimum-wage-2026",
+      "url": "https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Fyardim-kaynaklar%2Fyararli-bilgiler%2FAsgariUcrettenYapilanKesintiler.pdf",
+      "retrieved_at": "2026-07-31"
+    },
+    {
+      "id": "gib-income-tax-2026",
+      "url": "https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Fyardim-kaynaklar%2Fyararli-bilgiler%2Fgelir-vergisi-tarifeleri%2Fgelir-vergisi-tarifesi-2026.pdf",
+      "retrieved_at": "2026-07-31"
+    },
+    {
+      "id": "gib-stamp-tax-2026",
+      "url": "https://cdn.gib.gov.tr/api/gibportal-file/file/getFile?objectKey=MEVZUAT_TEBLIGLER%2FUNIVERSAL%2F2025%2F488_Tablo1_01102025.pdf",
+      "retrieved_at": "2026-07-31"
+    },
+    {
+      "id": "sgk-incentives-2026",
+      "url": "https://www.sgk.gov.tr/Content/Post/c52f99f0-da6c-4029-9b9a-a0d6f96a6a42/Guncel-Sigorta-Primi-Tesvik-Destek-ve-Indirimleri-2026-01-12-03-04-11",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "sgk-circular-2011-45",
+      "url": "https://destekal.sgk.gov.tr/dokumanlar/2011-45.pdf",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "tbmm-law-7573",
+      "url": "https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/bdf52380-b42e-40d5-b616-97b8bdbeaccd.htm",
+      "retrieved_at": "2026-08-01"
+    }
+  ]
+}

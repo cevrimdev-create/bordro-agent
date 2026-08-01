@@ -18,7 +18,7 @@ import (
 )
 
 func main() {
-	configPath := flag.String("config", "config/tr-2026.03.json", "rule config path")
+	configPath := flag.String("config", "config/tr-2026.04.json", "rule config path")
 	address := flag.String("addr", defaultAddress(), "HTTP listen address")
 	validateOnly := flag.Bool("validate-config", false, "validate config and exit")
 	flag.Parse()

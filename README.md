@@ -20,6 +20,8 @@ Stateless, config-driven Türkiye bordro hesaplama servisi.
 - dışarıdan alınan kümülatif gelir vergisi ve asgari ücret istisnası durumu (`prior_state`);
 - çağıranın uygunluğunu doğruladığı 2026 işveren SGK 2/5 puan indirimleri ve 4447 Geçici 10 kapsamındaki 06111 desteği;
 - çağıranın işyeri toplamıyla uzlaştırıp personele tahsis ettiği uygun prim günleri üzerinden 2026 asgari ücret desteği;
+- config kaynaklı nakit/ayni kazanç ayrımı, çalışılan gün veya saat miktarı ve kazanç satırı bazında SGK/GV/damga matrah istisnaları;
+- temel ücret, brüt prim/ikramiye, brüt fazla çalışma, nakit/ayni yemek ve nakit/ayni ulaşım kodları;
 - açıklamalı sonuç, uyarılar ve kural izi.
 
 06111 dışındaki istihdam teşvikleri, icra/nafaka, emekli/SGDP, çoklu işveren, geriye dönük ödeme, PDF ve MUPHB çıktısı bu sürümde uygulanmaz. Desteklenen işveren indirim/destekleri ve muhasebeci config kullanım kuralları [`config/README.md`](config/README.md) içindedir.
@@ -29,13 +31,13 @@ Stateless, config-driven Türkiye bordro hesaplama servisi.
 Önce config’i doğrula:
 
 ```bash
-go run ./cmd/bordro-api -config config/tr-2026.03.json -validate-config
+go run ./cmd/bordro-api -config config/tr-2026.04.json -validate-config
 ```
 
 API’yi başlat:
 
 ```bash
-go run ./cmd/bordro-api -config config/tr-2026.03.json -addr :8080
+go run ./cmd/bordro-api -config config/tr-2026.04.json -addr :8080
 ```
 
 Servis `POST /v1/calculate`, `POST /v1/calculate-batch`, `GET /v1/capabilities` ve `GET /healthz` endpoint’lerini açar.
@@ -48,7 +50,7 @@ Makine-okunabilir HTTP sözleşmesi [`api/openapi.json`](api/openapi.json) için
 curl -sS http://localhost:8080/v1/capabilities
 ```
 
-Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Teşviklerde hedef işveren prim bileşenleri `applies_to`, gerekli doğrulanmış uygunluk girdileri `required_claim_facts`, kural/kaynak kimlikleri ise `rule_id` ve `source_ids` içinde gösterilir. Sabit puan indirimlerinde `rate` bulunur; kalan bakiye desteğinde oran alanı dönmez. İşyeri bazlı krediler `employer_supports` altında birim ve `unit_amount` bilgisiyle ilan edilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
+Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Her kazanç için miktar birimi, nakit ödenip ödenmediği, işveren maliyetine girip girmediği ve SGK/GV/damga matrah davranışları ilan edilir. Teşviklerde hedef işveren prim bileşenleri `applies_to`, gerekli doğrulanmış uygunluk girdileri `required_claim_facts`, kural/kaynak kimlikleri ise `rule_id` ve `source_ids` içinde gösterilir. Sabit puan indirimlerinde `rate` bulunur; kalan bakiye desteğinde oran alanı dönmez. İşyeri bazlı krediler `employer_supports` altında birim ve `unit_amount` bilgisiyle ilan edilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
 
 ## Render deploy
 
@@ -65,7 +67,7 @@ curl -sS http://localhost:8080/v1/calculate \
   -H 'Content-Type: application/json' \
   -d '{
     "profile_id": "tr-private-4a",
-    "rule_set_version": "tr-2026.03",
+    "rule_set_version": "tr-2026.04",
     "period": "2026-07",
     "payment_date": "2026-07-31",
     "company": {
@@ -95,7 +97,11 @@ curl -sS http://localhost:8080/v1/calculate \
   }'
 ```
 
-`earnings` içinde vergi veya SGK bayrağı gönderilmez. Bu sınıflandırmayı muhasebecinin yönettiği config içindeki `earning_types` belirler. Kullanıcı yalnızca tutar ve miktar gibi dönem verisini gönderir. `amount`, ilgili bordro dönemi için brüt tutardır; `quantity` ile çarpılır. Örneğin 40.000 TL temel ücret ve iki adet 5.000 TL brüt prim, dönem brütünü 50.000 TL yapar.
+`earnings` içinde vergi veya SGK bayrağı gönderilmez. Bu sınıflandırmayı muhasebecinin yönettiği config içindeki `earning_types` belirler. Kullanıcı yalnızca kod, birim tutar ve miktarı gönderir; motor `amount × quantity` hesaplar. Miktarın `payment`, `worked_day` veya `hour` olduğu `/v1/capabilities` yanıtındaki `quantity_unit` alanından keşfedilir. `worked_day` miktarı `employee.days` değerini aşamaz.
+
+Aktif `tr-2026.04` paketi `base_salary`, `gross_bonus`, `overtime_pay`, `meal_allowance_cash`, `meal_benefit_in_kind`, `transport_allowance_cash` ve `transport_service_in_kind` kodlarını destekler. `overtime_pay` için `amount`, çağıran sistemin 4857 kapsamındaki çalışma türünü ve zam oranını dikkate alarak önceden hesapladığı saatlik brüt fazla çalışma tutarıdır; motor puantajdan ücret türetmez.
+
+Nakit yemek yardımında SGK istisnası çalışılan gün başına 158 TL, gelir ve damga vergisi istisnası gün başına 300 TL’dir; aşan kısımlar ilgili matraha girer. İşyerinde ayni sağlanan yemek ile işveren servisinin tutarı net ödemeyi ve vergi/prim matrahlarını artırmaz, fakat işveren maliyetine eklenir. Nakit yol yardımı mevcut pakette tüm matrahlara dahildir. Sonuçtaki `gross_total` yalnız nakit ödenecek kazançların toplamıdır; her satırın nakit tutarı, işveren maliyeti, matraha giren ve istisna edilen bölümleri `earnings` kırılımında ayrı gösterilir. Satırdaki SGK matrahı dönem alt/üst sınırından, gelir/damga tutarları ise dönem düzeyindeki çalışan primi ve asgari ücret istisnalarından önceki sınıflandırma tutarlarıdır; nihai değerler `bases` altında yer alır.
 
 JSON çağrılarında hukuki veya hesap durumunu belirleyen sıfır değerli alanlar açıkça gönderilmelidir. Örneğin `company.manufacturing: false`, `employee.retired_or_sgdp: false`, `prior_state.as_of_period: ""` ve başlangıç kümülatif matrahları istekten çıkarılırsa motor bunları varsaymaz; `missing_required_fact` hatası döndürür. Aynı şekilde sıfır tutarlı bir kazanç gönderilecekse `amount: "0.00"` açıkça bulunmalıdır.
 
@@ -159,7 +165,7 @@ Motor `allocated_eligible_premium_days × 42,33 TL` hesaplar, desteği `employer
 }
 ```
 
-Yukarıdaki `45`, işyeri uygunluk sürecinin dışarıda belirlediği kesin toplamdır. Batch içindeki çalışan claim’lerinde tahsis edilen günlerin toplamı da tam `45` olmalıdır. Motor eşleşmeyi doğrular ve yanıtta `unit_amount`, toplam `amount`, kural/kaynak kimliği ve `reconciled: true` içeren `employer_support_reconciliations` kırılımını döndürür. Yanıtın `totals` alanı ayrıca işyeri düzeyinde brüt, çalışan kesintisi, vergi, net, nihai işveren maliyeti, teşvik ve destek toplamlarını verir; `employer_cost_total` teşvik ve destekler düşüldükten sonraki maliyettir.
+Yukarıdaki `45`, işyeri uygunluk sürecinin dışarıda belirlediği kesin toplamdır. Batch içindeki çalışan claim’lerinde tahsis edilen günlerin toplamı da tam `45` olmalıdır. Motor eşleşmeyi doğrular ve yanıtta `unit_amount`, toplam `amount`, kural/kaynak kimliği ve `reconciled: true` içeren `employer_support_reconciliations` kırılımını döndürür. Yanıtın `totals` alanı ayrıca işyeri düzeyinde nakit brüt, çalışan kesintisi, vergi, net, nihai işveren maliyeti, teşvik ve destek toplamlarını verir; `employer_cost_total` teşvik ve destekler düşüldükten sonraki maliyettir.
 
 Mutabakat eksikse, onaylanmamışsa veya toplamlar farklıysa endpoint `422 validation_error` döndürür; kısmi çalışan sonuçları dönmez. Destek kullanılmayan batch istekleri `employer_support_reconciliations: []` gönderebilir. Servis batch’i veya sonuçlarını saklamaz.
 

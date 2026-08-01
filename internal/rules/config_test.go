@@ -150,6 +150,77 @@ func TestValidateEmployerSupportRule(t *testing.T) {
 	})
 }
 
+func TestLoadSchema2EarningCatalog(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.04.json"))
+	if err != nil {
+		t.Fatalf("load schema 2 config: %v", err)
+	}
+	if config.SchemaVersion != "2" || config.RuleSetVersion != "tr-2026.04" || len(config.EarningTypes) != 7 {
+		t.Fatalf("unexpected earning catalog identity: %#v", config)
+	}
+	meal, exists := config.EarningType("meal_allowance_cash")
+	if !exists {
+		t.Fatal("meal_allowance_cash not found")
+	}
+	if meal.EffectiveQuantityUnit() != EarningQuantityUnitWorkedDay || !meal.IsCashPayable() {
+		t.Fatalf("unexpected meal payment contract: %#v", meal)
+	}
+	if got := meal.BaseTreatment(EarningBaseSGK); got.Kind != EarningBaseTreatmentPerUnitExemption || got.ExemptionPerUnit.String() != "158.00" {
+		t.Fatalf("unexpected meal SGK treatment: %#v", got)
+	}
+	if got := meal.BaseTreatment(EarningBaseIncomeTax); got.Kind != EarningBaseTreatmentPerUnitExemption || got.ExemptionPerUnit.String() != "300.00" {
+		t.Fatalf("unexpected meal income-tax treatment: %#v", got)
+	}
+}
+
+func TestValidateSchema2EarningTreatments(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.04.json"))
+	if err != nil {
+		t.Fatalf("load schema 2 config: %v", err)
+	}
+
+	t.Run("missing treatments", func(t *testing.T) {
+		invalid := config
+		invalid.EarningTypes = append([]EarningType(nil), config.EarningTypes...)
+		invalid.EarningTypes[1].BaseTreatments = nil
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "base_treatments is required") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+
+	t.Run("zero per-unit exemption", func(t *testing.T) {
+		invalid := config
+		invalid.EarningTypes = append([]EarningType(nil), config.EarningTypes...)
+		meal := invalid.EarningTypes[3]
+		treatments := *meal.BaseTreatments
+		treatments.SGK.ExemptionPerUnit = 0
+		meal.BaseTreatments = &treatments
+		invalid.EarningTypes[3] = meal
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "exemption_per_unit must be positive") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+
+	t.Run("base salary cannot be non-cash", func(t *testing.T) {
+		invalid := config
+		invalid.EarningTypes = append([]EarningType(nil), config.EarningTypes...)
+		cashPayable := false
+		invalid.EarningTypes[0].CashPayable = &cashPayable
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "base_salary must be a cash-payable") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+
+	t.Run("legacy base flags cannot be mixed into schema 2", func(t *testing.T) {
+		invalid := config
+		invalid.EarningTypes = append([]EarningType(nil), config.EarningTypes...)
+		invalid.EarningTypes[1].SGKBase = true
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "uses schema_version 1 base flags") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+}
+
 func TestValidateRejectsInvalidEmployerIncentiveComponents(t *testing.T) {
 	for _, test := range []struct {
 		name       string

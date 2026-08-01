@@ -30,6 +30,18 @@ const (
 
 	EmployerSupportKindPerEligiblePremiumDayCredit = "per_allocated_eligible_premium_day_credit"
 	EmployerSupportUnitEligiblePremiumDay          = "eligible_premium_day"
+
+	EarningQuantityUnitPayment   = "payment"
+	EarningQuantityUnitWorkedDay = "worked_day"
+	EarningQuantityUnitHour      = "hour"
+
+	EarningBaseSGK       = "sgk"
+	EarningBaseIncomeTax = "income_tax"
+	EarningBaseStampTax  = "stamp_tax"
+
+	EarningBaseTreatmentIncluded         = "included"
+	EarningBaseTreatmentExcluded         = "excluded"
+	EarningBaseTreatmentPerUnitExemption = "per_unit_exemption"
 )
 
 type Config struct {
@@ -88,14 +100,75 @@ type RuleRef struct {
 }
 
 type EarningType struct {
-	Code          string `json:"code"`
-	Description   string `json:"description"`
-	SGKBase       bool   `json:"sgk_base"`
-	IncomeTaxBase bool   `json:"income_tax_base"`
-	StampTaxBase  bool   `json:"stamp_tax_base"`
-	EmployerCost  bool   `json:"employer_cost"`
-	RuleID        string `json:"rule_id"`
-	SourceID      string `json:"source_id"`
+	Code                string                 `json:"code"`
+	Description         string                 `json:"description"`
+	SGKBase             bool                   `json:"sgk_base,omitempty"`
+	IncomeTaxBase       bool                   `json:"income_tax_base,omitempty"`
+	StampTaxBase        bool                   `json:"stamp_tax_base,omitempty"`
+	QuantityUnit        string                 `json:"quantity_unit,omitempty"`
+	CashPayable         *bool                  `json:"cash_payable,omitempty"`
+	BaseTreatments      *EarningBaseTreatments `json:"base_treatments,omitempty"`
+	EmployerCost        bool                   `json:"employer_cost"`
+	RuleID              string                 `json:"rule_id"`
+	SourceID            string                 `json:"source_id"`
+	AdditionalSourceIDs []string               `json:"additional_source_ids,omitempty"`
+}
+
+type EarningBaseTreatments struct {
+	SGK       EarningBaseTreatment `json:"sgk"`
+	IncomeTax EarningBaseTreatment `json:"income_tax"`
+	StampTax  EarningBaseTreatment `json:"stamp_tax"`
+}
+
+type EarningBaseTreatment struct {
+	Kind             string      `json:"kind"`
+	ExemptionPerUnit money.Money `json:"exemption_per_unit,omitempty"`
+}
+
+func (e EarningType) EffectiveQuantityUnit() string {
+	if e.QuantityUnit == "" {
+		return EarningQuantityUnitPayment
+	}
+	return e.QuantityUnit
+}
+
+func (e EarningType) IsCashPayable() bool {
+	if e.CashPayable == nil {
+		return true
+	}
+	return *e.CashPayable
+}
+
+func (e EarningType) BaseTreatment(base string) EarningBaseTreatment {
+	if e.BaseTreatments != nil {
+		switch base {
+		case EarningBaseSGK:
+			return e.BaseTreatments.SGK
+		case EarningBaseIncomeTax:
+			return e.BaseTreatments.IncomeTax
+		case EarningBaseStampTax:
+			return e.BaseTreatments.StampTax
+		}
+	}
+	included := false
+	switch base {
+	case EarningBaseSGK:
+		included = e.SGKBase
+	case EarningBaseIncomeTax:
+		included = e.IncomeTaxBase
+	case EarningBaseStampTax:
+		included = e.StampTaxBase
+	}
+	if included {
+		return EarningBaseTreatment{Kind: EarningBaseTreatmentIncluded}
+	}
+	return EarningBaseTreatment{Kind: EarningBaseTreatmentExcluded}
+}
+
+func (e EarningType) SourceIDs() []string {
+	result := make([]string, 0, 1+len(e.AdditionalSourceIDs))
+	result = append(result, e.SourceID)
+	return append(result, e.AdditionalSourceIDs...)
 }
 
 type IncentiveRule struct {
@@ -185,8 +258,8 @@ func LoadFile(path string) (Config, error) {
 
 func (c Config) Validate() error {
 	var problems []string
-	if c.SchemaVersion != "1" {
-		problems = append(problems, "schema_version must be \"1\"")
+	if c.SchemaVersion != "1" && c.SchemaVersion != "2" {
+		problems = append(problems, "schema_version must be \"1\" or \"2\"")
 	}
 	if c.ProfileID == "" {
 		problems = append(problems, "profile_id is required")
@@ -260,7 +333,8 @@ func (c Config) Validate() error {
 	}
 
 	earningCodes := make(map[string]struct{}, len(c.EarningTypes))
-	for _, earning := range c.EarningTypes {
+	for index, earning := range c.EarningTypes {
+		prefix := fmt.Sprintf("earning_types[%d]", index)
 		if earning.Code == "" {
 			problems = append(problems, "earning_types require code")
 			continue
@@ -269,6 +343,31 @@ func (c Config) Validate() error {
 			problems = append(problems, "duplicate earning type "+earning.Code)
 		}
 		earningCodes[earning.Code] = struct{}{}
+		if earning.Description == "" {
+			problems = append(problems, prefix+".description is required")
+		}
+		if c.SchemaVersion == "2" {
+			if earning.SGKBase || earning.IncomeTaxBase || earning.StampTaxBase {
+				problems = append(problems, prefix+" uses schema_version 1 base flags")
+			}
+			switch earning.QuantityUnit {
+			case EarningQuantityUnitPayment, EarningQuantityUnitWorkedDay, EarningQuantityUnitHour:
+			default:
+				problems = append(problems, prefix+".quantity_unit is not supported")
+			}
+			if earning.CashPayable == nil {
+				problems = append(problems, prefix+".cash_payable is required for schema_version 2")
+			}
+			if earning.BaseTreatments == nil {
+				problems = append(problems, prefix+".base_treatments is required for schema_version 2")
+			} else {
+				problems = append(problems, validateEarningBaseTreatment(prefix+".base_treatments.sgk", earning.BaseTreatments.SGK)...)
+				problems = append(problems, validateEarningBaseTreatment(prefix+".base_treatments.income_tax", earning.BaseTreatments.IncomeTax)...)
+				problems = append(problems, validateEarningBaseTreatment(prefix+".base_treatments.stamp_tax", earning.BaseTreatments.StampTax)...)
+			}
+		} else if earning.BaseTreatments != nil || earning.CashPayable != nil || earning.QuantityUnit != "" {
+			problems = append(problems, prefix+" uses schema_version 2 earning fields")
+		}
 		if earning.RuleID == "" {
 			problems = append(problems, "earning type "+earning.Code+" requires rule_id")
 		}
@@ -276,6 +375,26 @@ func (c Config) Validate() error {
 			problems = append(problems, "earning type "+earning.Code+" requires source_id")
 		} else if _, exists := sourceIDs[earning.SourceID]; !exists {
 			problems = append(problems, "earning type "+earning.Code+" references unknown source_id "+earning.SourceID)
+		}
+		seenEarningSources := map[string]struct{}{earning.SourceID: {}}
+		for _, sourceID := range earning.AdditionalSourceIDs {
+			if _, duplicate := seenEarningSources[sourceID]; duplicate {
+				problems = append(problems, prefix+".additional_source_ids contains duplicate source_id "+sourceID)
+			}
+			seenEarningSources[sourceID] = struct{}{}
+			if _, exists := sourceIDs[sourceID]; !exists {
+				problems = append(problems, prefix+".additional_source_ids references unknown source_id "+sourceID)
+			}
+		}
+		if c.SchemaVersion == "2" && earning.Code == "base_salary" {
+			if !earning.IsCashPayable() || !earning.EmployerCost || earning.EffectiveQuantityUnit() != EarningQuantityUnitPayment {
+				problems = append(problems, "base_salary must be a cash-payable employer cost with payment quantity")
+			}
+			for _, base := range []string{EarningBaseSGK, EarningBaseIncomeTax, EarningBaseStampTax} {
+				if earning.BaseTreatment(base).Kind != EarningBaseTreatmentIncluded {
+					problems = append(problems, "base_salary must be included in "+base+" base")
+				}
+			}
 		}
 	}
 	if _, exists := earningCodes["base_salary"]; !exists {
@@ -471,6 +590,23 @@ func (c Config) Validate() error {
 		return errors.New(strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+func validateEarningBaseTreatment(prefix string, treatment EarningBaseTreatment) []string {
+	var problems []string
+	switch treatment.Kind {
+	case EarningBaseTreatmentIncluded, EarningBaseTreatmentExcluded:
+		if treatment.ExemptionPerUnit != 0 {
+			problems = append(problems, prefix+".exemption_per_unit must be omitted")
+		}
+	case EarningBaseTreatmentPerUnitExemption:
+		if treatment.ExemptionPerUnit <= 0 {
+			problems = append(problems, prefix+".exemption_per_unit must be positive")
+		}
+	default:
+		problems = append(problems, prefix+".kind is not supported")
+	}
+	return problems
 }
 
 func validateClaimFactRequirements(prefix string, requirements []ClaimFactRequirement) []string {

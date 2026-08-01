@@ -180,6 +180,44 @@ func TestCapabilitiesDescribesMinimumWageSupport(t *testing.T) {
 	}
 }
 
+func TestCapabilitiesDescribesSchema2EarningTreatments(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.04.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var response capabilitiesResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	var meal *earningCapability
+	for index := range response.EarningTypes {
+		if response.EarningTypes[index].Code == "meal_allowance_cash" {
+			meal = &response.EarningTypes[index]
+			break
+		}
+	}
+	if meal == nil {
+		t.Fatal("meal_allowance_cash capability not found")
+	}
+	if meal.QuantityUnit != rules.EarningQuantityUnitWorkedDay || !meal.CashPayable || !meal.EmployerCost {
+		t.Fatalf("unexpected meal capability: %#v", meal)
+	}
+	if meal.BaseTreatments.SGK.Kind != rules.EarningBaseTreatmentPerUnitExemption || meal.BaseTreatments.SGK.ExemptionPerUnit == nil || *meal.BaseTreatments.SGK.ExemptionPerUnit != "158.00" {
+		t.Fatalf("unexpected meal SGK treatment: %#v", meal.BaseTreatments.SGK)
+	}
+	if meal.BaseTreatments.IncomeTax.ExemptionPerUnit == nil || *meal.BaseTreatments.IncomeTax.ExemptionPerUnit != "300.00" || len(meal.SourceIDs) != 3 {
+		t.Fatalf("unexpected meal tax treatment/provenance: %#v", meal)
+	}
+}
+
 func TestHealthEndpointIncludesRuleSetIdentity(t *testing.T) {
 	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
 	if err != nil {

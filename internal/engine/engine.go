@@ -69,6 +69,7 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 			"Standart özel sektör 4/a aylık brüt ücret hesabı uygulandı.",
 			"Kümülatif gelir vergisi ve asgari ücret istisnası matrahları prior_state üzerinden alındı ve next_state olarak döndürüldü.",
 		},
+		Earnings:           []domain.EarningLineItem{},
 		EmployerIncentives: []domain.LineItem{},
 		EmployerSupports:   []domain.EmployerSupportLineItem{},
 	}
@@ -98,35 +99,71 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		if err != nil {
 			return domain.CalculationResult{}, err
 		}
-		grossTotal, err = checkedAdd(grossTotal, amount, field+".amount")
-		if err != nil {
-			return domain.CalculationResult{}, err
-		}
-		if rule.SGKBase {
-			rawSGKBase, err = checkedAdd(rawSGKBase, amount, field+".amount")
+		cashPayableAmount := money.Money(0)
+		if rule.IsCashPayable() {
+			cashPayableAmount = amount
+			grossTotal, err = checkedAdd(grossTotal, amount, field+".amount")
 			if err != nil {
 				return domain.CalculationResult{}, err
 			}
 		}
-		if rule.IncomeTaxBase {
-			incomeTaxGross, err = checkedAdd(incomeTaxGross, amount, field+".amount")
-			if err != nil {
-				return domain.CalculationResult{}, err
-			}
-		}
-		if rule.StampTaxBase {
-			stampTaxGross, err = checkedAdd(stampTaxGross, amount, field+".amount")
-			if err != nil {
-				return domain.CalculationResult{}, err
-			}
-		}
+		employerCostAmount := money.Money(0)
 		if rule.EmployerCost {
+			employerCostAmount = amount
 			employerGross, err = checkedAdd(employerGross, amount, field+".amount")
 			if err != nil {
 				return domain.CalculationResult{}, err
 			}
 		}
-		addTrace(&result, rule.RuleID, rule.SourceID, e.config)
+		sgkBaseAmount, sgkExemptAmount, err := earningBaseAmounts(rule.BaseTreatment(rules.EarningBaseSGK), amount, earning.Quantity, field+".sgk_base")
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
+		incomeTaxBaseAmount, incomeTaxExemptAmount, err := earningBaseAmounts(rule.BaseTreatment(rules.EarningBaseIncomeTax), amount, earning.Quantity, field+".income_tax_base")
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
+		stampTaxBaseAmount, stampTaxExemptAmount, err := earningBaseAmounts(rule.BaseTreatment(rules.EarningBaseStampTax), amount, earning.Quantity, field+".stamp_tax_base")
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
+		rawSGKBase, err = checkedAdd(rawSGKBase, sgkBaseAmount, field+".sgk_base")
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
+		incomeTaxGross, err = checkedAdd(incomeTaxGross, incomeTaxBaseAmount, field+".income_tax_base")
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
+		stampTaxGross, err = checkedAdd(stampTaxGross, stampTaxBaseAmount, field+".stamp_tax_base")
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
+		result.Earnings = append(result.Earnings, domain.EarningLineItem{
+			Code:                  earning.Code,
+			Description:           rule.Description,
+			QuantityUnit:          rule.EffectiveQuantityUnit(),
+			Quantity:              earning.Quantity,
+			UnitAmount:            earning.Amount,
+			TotalAmount:           amount,
+			CashPayable:           rule.IsCashPayable(),
+			CashPayableAmount:     cashPayableAmount,
+			EmployerCostAmount:    employerCostAmount,
+			SGKBaseAmount:         sgkBaseAmount,
+			SGKExemptAmount:       sgkExemptAmount,
+			IncomeTaxBaseAmount:   incomeTaxBaseAmount,
+			IncomeTaxExemptAmount: incomeTaxExemptAmount,
+			StampTaxBaseAmount:    stampTaxBaseAmount,
+			StampTaxExemptAmount:  stampTaxExemptAmount,
+			RuleID:                rule.RuleID,
+			SourceIDs:             rule.SourceIDs(),
+		})
+		for _, sourceID := range rule.SourceIDs() {
+			addTrace(&result, rule.RuleID, sourceID, e.config)
+		}
+		if sgkExemptAmount > 0 || incomeTaxExemptAmount > 0 || stampTaxExemptAmount > 0 {
+			result.Explanations = append(result.Explanations, rule.Description+" için config matrah istisnaları uygulandı.")
+		}
 	}
 
 	days := int64(in.Employee.Days)
@@ -447,6 +484,28 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 	}
 
 	return result, nil
+}
+
+func earningBaseAmounts(treatment rules.EarningBaseTreatment, amount money.Money, quantity int64, field string) (money.Money, money.Money, error) {
+	switch treatment.Kind {
+	case rules.EarningBaseTreatmentIncluded:
+		return amount, 0, nil
+	case rules.EarningBaseTreatmentExcluded:
+		return 0, amount, nil
+	case rules.EarningBaseTreatmentPerUnitExemption:
+		maximumExemption, err := checkedMulInt(treatment.ExemptionPerUnit, quantity, field+".exemption_per_unit")
+		if err != nil {
+			return 0, 0, err
+		}
+		exempt := money.Min(amount, maximumExemption)
+		base, err := checkedSub(amount, exempt, field)
+		if err != nil {
+			return 0, 0, err
+		}
+		return base, exempt, nil
+	default:
+		return 0, 0, fmt.Errorf("%s: unsupported earning base treatment %q", field, treatment.Kind)
+	}
 }
 
 // CalculateBatch validates the complete workplace-period allocation before it
@@ -847,8 +906,10 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 		field := fmt.Sprintf("earnings[%d]", index)
 		if earning.Code == "" {
 			add("missing_required_fact", field+".code", "kazanç kodu zorunludur")
-		} else if _, exists := e.config.EarningType(earning.Code); !exists {
+		} else if earningRule, exists := e.config.EarningType(earning.Code); !exists {
 			add("unknown_earning_code", field+".code", "kazanç kodu config içinde tanımlı değil")
+		} else if earningRule.EffectiveQuantityUnit() == rules.EarningQuantityUnitWorkedDay && earning.Quantity > int64(in.Employee.Days) {
+			add("invalid_range", field+".quantity", "worked_day miktarı employee.days değerini aşamaz")
 		}
 		if earning.Amount < 0 {
 			add("invalid_amount", field+".amount", "kazanç tutarı negatif olamaz")

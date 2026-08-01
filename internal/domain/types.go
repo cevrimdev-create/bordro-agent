@@ -241,6 +241,7 @@ type CalculationResult struct {
 	Period             string                    `json:"period"`
 	EmployeeID         string                    `json:"employee_id"`
 	GrossTotal         money.Money               `json:"gross_total"`
+	Earnings           []EarningLineItem         `json:"earnings"`
 	Bases              Bases                     `json:"bases"`
 	EmployeeDeductions []LineItem                `json:"employee_deductions"`
 	EmployerCosts      []LineItem                `json:"employer_costs"`
@@ -252,6 +253,26 @@ type CalculationResult struct {
 	Explanations       []string                  `json:"explanations"`
 	Warnings           []Warning                 `json:"warnings"`
 	RuleTrace          []RuleTrace               `json:"rule_trace"`
+}
+
+type EarningLineItem struct {
+	Code                  string      `json:"code"`
+	Description           string      `json:"description"`
+	QuantityUnit          string      `json:"quantity_unit"`
+	Quantity              int64       `json:"quantity"`
+	UnitAmount            money.Money `json:"unit_amount"`
+	TotalAmount           money.Money `json:"total_amount"`
+	CashPayable           bool        `json:"cash_payable"`
+	CashPayableAmount     money.Money `json:"cash_payable_amount"`
+	EmployerCostAmount    money.Money `json:"employer_cost_amount"`
+	SGKBaseAmount         money.Money `json:"sgk_base_amount"`
+	SGKExemptAmount       money.Money `json:"sgk_exempt_amount"`
+	IncomeTaxBaseAmount   money.Money `json:"income_tax_base_amount"`
+	IncomeTaxExemptAmount money.Money `json:"income_tax_exempt_amount"`
+	StampTaxBaseAmount    money.Money `json:"stamp_tax_base_amount"`
+	StampTaxExemptAmount  money.Money `json:"stamp_tax_exempt_amount"`
+	RuleID                string      `json:"rule_id"`
+	SourceIDs             []string    `json:"source_ids"`
 }
 
 type BatchCalculationResult struct {

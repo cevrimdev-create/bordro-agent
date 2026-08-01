@@ -33,8 +33,25 @@ type capabilitiesResponse struct {
 }
 
 type earningCapability struct {
-	Code        string `json:"code"`
-	Description string `json:"description"`
+	Code           string                          `json:"code"`
+	Description    string                          `json:"description"`
+	QuantityUnit   string                          `json:"quantity_unit"`
+	CashPayable    bool                            `json:"cash_payable"`
+	EmployerCost   bool                            `json:"employer_cost"`
+	BaseTreatments earningBaseTreatmentsCapability `json:"base_treatments"`
+	RuleID         string                          `json:"rule_id"`
+	SourceIDs      []string                        `json:"source_ids"`
+}
+
+type earningBaseTreatmentsCapability struct {
+	SGK       earningBaseTreatmentCapability `json:"sgk"`
+	IncomeTax earningBaseTreatmentCapability `json:"income_tax"`
+	StampTax  earningBaseTreatmentCapability `json:"stamp_tax"`
+}
+
+type earningBaseTreatmentCapability struct {
+	Kind             string  `json:"kind"`
+	ExemptionPerUnit *string `json:"exemption_per_unit,omitempty"`
 }
 
 type incentiveCapability struct {
@@ -96,9 +113,20 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 	earningTypes := make([]earningCapability, 0, len(s.config.EarningTypes))
 	for _, earning := range s.config.EarningTypes {
+		baseTreatments := earningBaseTreatmentsCapability{
+			SGK:       earningTreatmentCapability(earning.BaseTreatment(rules.EarningBaseSGK)),
+			IncomeTax: earningTreatmentCapability(earning.BaseTreatment(rules.EarningBaseIncomeTax)),
+			StampTax:  earningTreatmentCapability(earning.BaseTreatment(rules.EarningBaseStampTax)),
+		}
 		earningTypes = append(earningTypes, earningCapability{
-			Code:        earning.Code,
-			Description: earning.Description,
+			Code:           earning.Code,
+			Description:    earning.Description,
+			QuantityUnit:   earning.EffectiveQuantityUnit(),
+			CashPayable:    earning.IsCashPayable(),
+			EmployerCost:   earning.EmployerCost,
+			BaseTreatments: baseTreatments,
+			RuleID:         earning.RuleID,
+			SourceIDs:      earning.SourceIDs(),
 		})
 	}
 	incentives := make([]incentiveCapability, 0, len(s.config.Incentives))
@@ -172,6 +200,18 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 		Incentives:       incentives,
 		EmployerSupports: employerSupports,
 	})
+}
+
+func earningTreatmentCapability(treatment rules.EarningBaseTreatment) earningBaseTreatmentCapability {
+	var exemption *string
+	if treatment.Kind == rules.EarningBaseTreatmentPerUnitExemption {
+		value := treatment.ExemptionPerUnit.String()
+		exemption = &value
+	}
+	return earningBaseTreatmentCapability{
+		Kind:             treatment.Kind,
+		ExemptionPerUnit: exemption,
+	}
 }
 
 func (s *Server) calculate(w http.ResponseWriter, r *http.Request) {

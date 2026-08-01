@@ -107,9 +107,19 @@ Motorun teknik teşvik modeli işveren prim faydasını tek bir toplam oran olar
 
 `tr-2026.03`, 5510 Geçici 112 kapsamındaki 2026 asgari ücret desteğini teşvik oranlarından ayrı `employer_supports` katmanı olarak ekler. Hukuki formül uygun prim ödeme günü × 42,33 TL’dir. Uygun gün sayısı mevcut işyerlerinde 2025 aynı ay eşiği/gün üst sınırına, yeni işyerlerinde cari bildirimlere ve her iki durumda işyeri düzeyindeki diğer koşullara bağlıdır. Tek personel bordrosu bu toplamı keşfedemez; çağıran sistem işyeri toplamını belirler ve personele tahsis ettiği günü doğrulanmış claim olarak gönderir. Tekil hesapta motor yalnız tahsis edilen günün personelin `employee.days` değerini aşmamasını kontrol eder. İşyeri-dönem batch hesabında ise çağıranın doğruladığı işyeri uygun gün toplamının tüm çalışan tahsisleriyle birebir eşleşmesini zorunlu tutar; uyuşmazlıkta kısmi hesap sonucu üretmez. Destek kredisi her iki akışta da prim teşviklerinden sonra işveren toplam maliyetinden düşer.
 
+`tr-2026.04`, önceki paketleri değiştirmeden config şema sürümü 2 ile kazanç sınıflandırmasını genişletir. `quantity_unit`, `cash_payable`, `employer_cost` ve SGK/GV/damga için ayrı `base_treatments` alanları config’te ilan edilir. Her matrah davranışı `included`, `excluded` veya birim başına limitli `per_unit_exemption` olabilir. Böylece nakit ödenecek brüt, ayni menfaat değeri, işveren maliyeti ve üç ayrı matrah aynı boolean’a indirgenmez. Şema sürümü 1’deki eski matrah bayrakları yalnız geçmiş paketlerin yeniden üretimi için geriye uyumlu kalır.
+
 Teşvik uygunluğu tek bir genel boolean ile sınırlı kalmamalıdır. Config, dış süreçte doğrulanması gereken normalize fact’leri `required_claim_facts` olarak boolean veya sınırlı enum türünde ilan edebilir. Çağıran sistem yalnız bu sonuçları claim içinde göndermeli; motor eksik, yanlış tipli, beklenen koşulu sağlamayan veya config dışı fact’i reddetmelidir. Uygunluğu kanıtlayan ham belgeler, kişi bilgileri ve serbest metin açıklamalar hesap motoruna taşınmamalıdır.
 
-### 3.5 Maaş haczi ve nafaka
+### 3.5 Nakit/ayni kazanç ve günlük istisna modeli
+
+Aktif katalog temel ücret, brüt prim/ikramiye, çağıranın hesapladığı brüt fazla çalışma, nakit/ayni yemek ve nakit/ayni ulaşım kodlarını içerir. Nakit yemek yardımında 2026 SGK istisnası çalışılan gün başına 158 TL; gelir vergisi istisnası gün başına 300 TL’dir. Gelir vergisinden istisna edilen kısım damga vergisi matrahına da alınmaz. Her limit kazanç satırının `quantity` değeriyle çarpılır ve satır tutarıyla sınırlandırılır; aşan kısım ilgili matraha girer.
+
+İşyerinde veya müştemilatında ayni sağlanan yemek ile işveren servisinin değeri çalışana ödenecek nakit brüte eklenmez; fakat işverenin katlandığı maliyet olarak sonuçta görünür. Nakit yol yardımı mevcut pakette SGK, gelir ve damga vergisi matrahlarına tam dahil edilir. Toplu taşıma kartı/bileti ödemesi nakit yol veya servisle aynı varsayılmaz ve ayrı SGK/vergi kuralı doğrulanana kadar katalogda desteklenmez.
+
+Fazla çalışma kodu, 4857 m.41’deki %50 veya fazla sürelerle çalışmadaki %25 zam oranını motorun kendisinin seçtiği anlamına gelmez. Çağıran sistem çalışma türünü ve normal saat ücretini belirleyip zamlı saatlik brüt tutarı `amount`, saat sayısını `quantity` olarak gönderir. Puantajdan ücret türetme sonraki modüldür.
+
+### 3.6 Maaş haczi ve nafaka
 
 İİK m.83 uygulaması, “net ücretin daima dörtte biri” gibi basit bir fonksiyon olarak ele alınmamalı. İcra/nafaka emrinin tarihi, kesinti sırası, emrin türü, birden fazla dosya ve ilgili istisnalar hesaplamayı etkileyebilir. Motorun girdisi örneğin şöyle olmalı:
 
@@ -153,7 +163,7 @@ Kaynak emir/karar numarası gibi kişisel veya hassas bilgiler mümkünse motoru
 ```json
 {
   "profile_id": "tr-private-4a",
-  "rule_set_version": "tr-2026.03",
+  "rule_set_version": "tr-2026.04",
   "period": "2026-07",
   "payment_date": "2026-07-31",
   "company": {
@@ -190,11 +200,11 @@ Kaynak emir/karar numarası gibi kişisel veya hassas bilgiler mümkünse motoru
 
 Kimlik numarası, ad-soyad ve banka bilgisi hesap için zorunlu değilse alınmamalı. Servis çalışanı `opaque_id` ile tanımalı ve çıktıda yalnızca gerekiyorsa geri döndürmeli.
 
-`earnings` girdisi vergi veya SGK bayrakları taşımaz. Kazancın SGK, gelir vergisi, damga vergisi ve işveren maliyeti matrahlarına girip girmediğini muhasebecinin yönettiği config içindeki `earning_types` belirler. Çağıran sistem yalnızca kazanç kodunu ve döneme ait tutar/miktar bilgisini gönderir.
+`earnings` girdisi vergi veya SGK bayrakları taşımaz. Kazancın nakit ödemeye, işveren maliyetine, SGK, gelir vergisi ve damga vergisi matrahlarına girip girmediğini muhasebecinin yönettiği config içindeki `earning_types` belirler. Çağıran sistem yalnızca kazanç kodunu ve birim tutar/miktar bilgisini gönderir. Miktarın ödeme, çalışılan gün veya saat anlamına geldiği capabilities sözleşmesinden keşfedilir.
 
 JSON sözleşmesinde `false`, boş string veya `"0.00"` hukuken ve hesap bakımından anlamlı bir değer olabilir. Bu nedenle `company.manufacturing`, `employee.retired_or_sgdp`, `prior_state` kümülatif alanları ve `earnings[].amount` gibi alanlar sessizce sıfır varsayılmaz; başlangıç değeri sıfır olsa bile çağıran tarafından açıkça gönderilmelidir.
 
-İlk profilin dönem sözleşmesi açıkça şu şekilde yorumlanır: `earnings[].amount` bordro döneminin brüt tutarıdır, `quantity` ile çarpılır ve `employee.days` çağıran sistem tarafından verilmiş kesin SGK gün sayısıdır. Motor aylık sözleşme ücretinden otomatik eksik gün hesabı yapmaz. `employment_start`, `employment_end` ve `hours` alanları ilk sürümde doğrulama/audit bilgisidir; tarih ve puantajdan gün veya brüt tutar türetme ayrı bir kural paketi olmalıdır.
+İlk profilin dönem sözleşmesi açıkça şu şekilde yorumlanır: `earnings[].amount` birim brüt/değer tutarıdır ve `quantity` ile çarpılır. `employee.days` çağıran sistem tarafından verilmiş kesin SGK gün sayısıdır; `worked_day` kazanç miktarı bu değeri aşamaz. Motor aylık sözleşme ücretinden otomatik eksik gün hesabı yapmaz. `employment_start`, `employment_end` ve `hours` alanları doğrulama/audit bilgisidir; tarih ve puantajdan gün, normal saat ücreti veya zamlı fazla çalışma tutarı türetme ayrı bir kural paketi olmalıdır.
 
 ### 4.3 Çıktı sözleşmesi
 
@@ -202,9 +212,20 @@ JSON sözleşmesinde `false`, boş string veya `"0.00"` hukuken ve hesap bakım�
 
 ```json
 {
-  "rule_set_version": "tr-2026.03",
+  "rule_set_version": "tr-2026.04",
   "rule_set_sha256": "<config artefakt SHA-256>",
   "gross_total": "33030.00",
+  "earnings": [
+    {
+      "code": "base_salary",
+      "quantity_unit": "payment",
+      "total_amount": "33030.00",
+      "cash_payable_amount": "33030.00",
+      "employer_cost_amount": "33030.00",
+      "sgk_base_amount": "33030.00",
+      "sgk_exempt_amount": "0.00"
+    }
+  ],
   "bases": {
     "sgk": "33030.00",
     "income_tax_before_exemptions": "33030.00",
@@ -331,7 +352,7 @@ Her config sürümü için golden test seti tutulmalı. Testlerde kişisel veri 
 - Kümülatif matrahın yeni dönemden taşınması ve `next_state` üretimi.
 - Asgari ücret vergi istisnasının tam ve kısmi ayda uygulanması.
 - SGK prime esas kazanç alt/üst sınırı.
-- Ücret, ikramiye, prim, yemek, yol, özel sağlık, BES ve ayni/nakdi yan hakların ayrı matrah davranışı.
+- Ücret, ikramiye, prim, yemek ve yol için ayni/nakdi ayrım ile günlük istisna sınırları (çekirdek katalog tamamlandı); özel sağlık ve BES davranışı.
 - 4691/5746 uygun personel, 40 kat sınırı ve sınır üstü normal vergi.
 - 5746 Seri 10 gelir vergisi ile Seri 11 damga vergisinin birbirinden ayrı çalışması.
 - 2 puan/5 puan gibi dönem ve sektör katmanları.
@@ -348,7 +369,7 @@ Her kural testinde şunlar bulunmalı: kural kimliği, yürürlük dönemi, resm
 ### Faz 0 — Mevzuat ve veri sözleşmesi (temel kararlar tamamlandı)
 
 - 4/a standart profilinin sınırlarını kesinleştir.
-- Kazanç kodlarını ve her kazanç için SGK/GVK/damga vergisi bayraklarını tanımla.
+- Kazanç kodları için miktar, nakit/ayni, işveren maliyeti ve SGK/GVK/damga matrah modelini tanımla (tamamlandı).
 - Para ve yuvarlama politikasını kesinleştir.
 - Config şemasını, yürürlük tarihini, kaynak ve `rule_id` zorunluluklarını yaz.
 - Hukuk/bordro uzmanı onay akışını belirle.
@@ -371,10 +392,11 @@ Her kural testinde şunlar bulunmalı: kural kimliği, yürürlük dönemi, resm
 - 4691/5746, 7555 40 kat sınırı, GVK 331, 5746 Seri 10/11.
 - Uygunluk sonucu dış sistemden gelen teşvik kanıtları.
 
-### Faz 3 — Bordro istisnaları ve kesintiler
+### Faz 3 — Bordro istisnaları ve kesintiler (başladı)
 
-- Fazla çalışma, izin, eksik gün ve saatlik/aylık ücret.
-- İkramiye/prim/geriye dönük ödeme.
+- Nakit/ayni yemek ve ulaşım ile günlük matrah istisnaları (temel katalog tamamlandı).
+- Fazla çalışma brüt kazanç kodu (tamamlandı); puantajdan zamlı ücret türetme, izin, eksik gün ve saatlik/aylık ücret (bekliyor).
+- İkramiye/prim kodu (tamamlandı); geriye dönük ödeme ve ilgili dönem davranışı (bekliyor).
 - Emekli/SGDP ve özel sigortalılık profilleri.
 - İcra/nafaka/avans/özel kesintiler.
 
@@ -397,6 +419,8 @@ Her kural testinde şunlar bulunmalı: kural kimliği, yürürlük dönemi, resm
 - [GİB — 193 sayılı Gelir Vergisi Kanunu](https://www.gib.gov.tr/mevzuat/kanun/433)
 - [GİB — 213 sayılı Vergi Usul Kanunu](https://www.gib.gov.tr/mevzuat/kanun/434)
 - [GİB — 7349 uygulamasına ilişkin açıklama](https://www.gib.gov.tr/mevzuat/kanun/433/ozelge/21336)
+- [GİB — 2026 ücret gelirleri ve yemek/yol istisnaları](https://www.gib.gov.tr/vergi-konulari/1_bireysel/11_ucret_geliri/11)
+- [GİB — yemek bedeli gelir ve damga vergisi özelgesi](https://gib.gov.tr/mevzuat/kanun/438/ozelge/38543)
 - [GİB — 2026 gelir vergisi tarifesi](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Fyardim-kaynaklar%2Fyararli-bilgiler%2Fgelir-vergisi-tarifeleri%2Fgelir-vergisi-tarifesi-2026.pdf)
 - [GİB — GVK Seri No: 331](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=DUYURU%2FUNIVERSAL%2F2025%2F331_serno_gelverteb_abn.pdf)
 - [GİB — 5746 Seri No: 10](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=DUYURU%2FUNIVERSAL%2F2025%2F10_serno_5746_teb_abn.pdf)
@@ -442,7 +466,7 @@ Verilmiş ürün kararları:
 
 Açık konular:
 
-1. Desteklenecek yan hak ve kazanç kodlarının sırası ile her kodun resmi matrah dayanağı.
+1. Sonraki yan hak kataloğunda toplu taşıma kartı/bileti, özel sağlık ve BES kodlarının resmi SGK/vergi davranışı ve öncelik sırası.
 2. Yeni config sürümleri için muhasebeci/hukuk onayı, yayınlama ve rollback süreci.
 3. Faz 2 içinde SGK teşvik kataloğu ile 4691/5746 vergi teşviklerinden hangisinin önce uygulanacağı.
 4. JSON hesap sonucundan sonra önceliklendirilecek ilk dış çıktı/adapter.
