@@ -26,7 +26,7 @@ func TestOpenAPIContractIsValidJSONAndListsRoutes(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatalf("decode OpenAPI contract: %v", err)
 	}
-	if document.OpenAPI != "3.1.0" || document.Info.Version != "0.7.0" {
+	if document.OpenAPI != "3.1.0" || document.Info.Version != "0.8.0" {
 		t.Fatalf("unexpected OpenAPI identity: version=%q api=%q", document.OpenAPI, document.Info.Version)
 	}
 	for _, route := range []string{"/healthz", "/v1/capabilities", "/v1/calculate", "/v1/calculate-batch"} {
@@ -34,7 +34,7 @@ func TestOpenAPIContractIsValidJSONAndListsRoutes(t *testing.T) {
 			t.Errorf("OpenAPI contract is missing route %s", route)
 		}
 	}
-	for _, schema := range []string{"CalculationInput", "CalculationResult", "EarningSegment", "EarningLineItem", "EarningSegmentLineItem", "EarningCapability", "EarningBaseTreatmentCapability", "EarningBaseTreatmentPeriodCapability", "BatchCalculationInput", "BatchCalculationResult", "BatchCalculationTotals", "EmployerSupportReconciliationInput", "EmployerSupportReconciliationResult", "CapabilitiesResponse", "ErrorResponse"} {
+	for _, schema := range []string{"CalculationInput", "CalculationResult", "WageTaxIncentiveClaim", "WageTaxIncentiveLineItem", "WageTaxIncentiveCapability", "EarningSegment", "EarningLineItem", "EarningSegmentLineItem", "EarningCapability", "EarningBaseTreatmentCapability", "EarningBaseTreatmentPeriodCapability", "BatchCalculationInput", "BatchCalculationResult", "BatchCalculationTotals", "EmployerSupportReconciliationInput", "EmployerSupportReconciliationResult", "CapabilitiesResponse", "ErrorResponse"} {
 		if _, exists := document.Components.Schemas[schema]; !exists {
 			t.Errorf("OpenAPI contract is missing schema %s", schema)
 		}
@@ -44,6 +44,9 @@ func TestOpenAPIContractIsValidJSONAndListsRoutes(t *testing.T) {
 		"EarningLineItem":                {"segments"},
 		"EarningCapability":              {"maximum_unit_amount", "required_claim_facts"},
 		"EarningBaseTreatmentCapability": {"periods"},
+		"CalculationInput":               {"wage_tax_incentives"},
+		"CalculationResult":              {"employer_tax_incentives"},
+		"CapabilitiesResponse":           {"wage_tax_incentives"},
 	} {
 		var schema struct {
 			Properties map[string]json.RawMessage `json:"properties"`

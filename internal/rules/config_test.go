@@ -123,6 +123,66 @@ func TestValidateAcceptsRemainingBalanceCoverageWithoutRate(t *testing.T) {
 	}
 }
 
+func TestLoadResearchIncentiveRuleSet(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.07.json"))
+	if err != nil {
+		t.Fatalf("load research incentive config: %v", err)
+	}
+	if config.RuleSetVersion != "tr-2026.07" || len(config.WageTaxIncentives) != 2 {
+		t.Fatalf("unexpected research rule-set identity: %#v", config)
+	}
+	sgk, exists := config.Incentive("sgk_5746_15746")
+	if !exists || !sgk.CoversRemainingBalanceByRate() || sgk.Rate == nil || sgk.Rate.String() != "0.5" {
+		t.Fatalf("unexpected 5746 SGK rule: %#v", sgk)
+	}
+	rd, exists := config.WageTaxIncentive("rd_5746")
+	if !exists || rd.IncomeTaxReliefRateFact != "qualification_band" || rd.GrossLimitMinimumWageMultiplier != 40 {
+		t.Fatalf("unexpected 5746 wage-tax rule: %#v", rd)
+	}
+	if rate, exists := rd.IncomeTaxRateForValue("doctoral_or_supported_masters"); !exists || rate.String() != "0.95" {
+		t.Fatalf("unexpected qualification rate: %s, exists=%v", rate.String(), exists)
+	}
+}
+
+func TestValidateResearchIncentiveRules(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.07.json"))
+	if err != nil {
+		t.Fatalf("load research incentive config: %v", err)
+	}
+
+	t.Run("remaining balance percentage requires rate", func(t *testing.T) {
+		invalid := config
+		invalid.Incentives = append([]IncentiveRule(nil), config.Incentives...)
+		invalid.Incentives[len(invalid.Incentives)-1].Rate = nil
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "rate must be between 0 and 1") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+
+	t.Run("qualification map covers every enum value", func(t *testing.T) {
+		invalid := config
+		invalid.WageTaxIncentives = append([]WageTaxIncentiveRule(nil), config.WageTaxIncentives...)
+		rd := invalid.WageTaxIncentives[1]
+		rd.IncomeTaxReliefRates = map[string]money.Rate{
+			"doctoral_or_supported_masters": rd.IncomeTaxReliefRates["doctoral_or_supported_masters"],
+		}
+		invalid.WageTaxIncentives[1] = rd
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "is missing enum value") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+
+	t.Run("fixed and fact rates are mutually exclusive", func(t *testing.T) {
+		invalid := config
+		invalid.WageTaxIncentives = append([]WageTaxIncentiveRule(nil), config.WageTaxIncentives...)
+		rate, _ := money.ParseRate("1.00")
+		invalid.WageTaxIncentives[1].IncomeTaxReliefRate = &rate
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "exactly one fixed or fact-selected") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+}
+
 func TestValidateEmployerSupportRule(t *testing.T) {
 	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.03.json"))
 	if err != nil {

@@ -12,13 +12,14 @@ Servis config yüklenirken dosyanın tam byte içeriğinden SHA-256 üretir. Bu 
 | `rule_refs` | Motorun ürettiği ana hesap kalemlerinin kural ve kaynak kimlikleri | Muhasebeci/uyum |
 | `earning_types` | Kazanç kodu, miktar birimi, nakit/ayni niteliği, SGK/GV/damga matrah davranışı ve işveren maliyeti | Muhasebeci/uyum |
 | `incentives` | Açıkça talep edilebilen, dönem ve işyeri koşulu tanımlı indirimler | Muhasebeci/uyum |
+| `wage_tax_incentives` | 4691/5746 ücret stopaj terkini, damga vergisi istisnası, 40 kat sınırı ve nitelik oranları | Muhasebeci/uyum |
 | `employer_supports` | İşyeri düzeyinde doğrulanıp personel hesabına tahsis edilen destek kredileri | Muhasebeci/uyum |
 | `income_tax_brackets` | Dönem ücret gelir vergisi dilimleri | Muhasebeci + GİB |
 | `sources` | Kuralın dayandığı resmi kaynak URL’si ve alınma tarihi | Muhasebeci/uyum |
 
 ## Aktif 2026 paketi
 
-`tr-2026.01.json` değiştirilmeyen ilk pakettir ve iki MYÖ indirimini içerir. `tr-2026.02.json` bunları koruyup 06111’i, `tr-2026.03.json` 2026 asgari ücret desteğini, `tr-2026.04.json` günlük/saatlik kazanç ve matrah istisnası modelini, `tr-2026.05.json` kazanç fact sözleşmesi ile toplu taşıma kartını ekler. Aktif `tr-2026.06.json`, tarih dilimli günlük istisnaları, 17 Nisan yemek geçişini ve yemek kartı/çeki/kuponu kazanç kodunu açar.
+`tr-2026.01.json` değiştirilmeyen ilk pakettir ve iki MYÖ indirimini içerir. `tr-2026.02.json` bunları koruyup 06111’i, `tr-2026.03.json` 2026 asgari ücret desteğini, `tr-2026.04.json` günlük/saatlik kazanç ve matrah istisnası modelini, `tr-2026.05.json` kazanç fact sözleşmesi ile toplu taşıma kartını, `tr-2026.06.json` tarih dilimli yemek istisnasını ekler. Aktif `tr-2026.07.json`, 4691/5746 ücret vergi rejimleri ile 5746/15746 SGK desteğini açar.
 
 ### Kazanç kataloğu
 
@@ -53,6 +54,7 @@ Günlük sınırı aşan kart/bilet kısmı net ücret kabul edilip brütleştir
 | `sgk_employer_2_points` | İmalat dışı özel sektör | İşveren MYÖ priminden 2 puan | %2 |
 | `sgk_employer_5_points_manufacturing` | `company.manufacturing=true` olan imalat işyeri | İşveren MYÖ priminden 5 puan | %5 |
 | `sgk_06111` | 4447 Geçici 10 koşulları dış süreçte doğrulanmış çalışan | 2/5 puan indirimi sonrasında kalan MYÖ, GSS ve KVSK işveren payı | Kalan bakiye |
+| `sgk_5746_15746` | 4691/5746 kapsamında dışarıda doğrulanmış personel ve uygun PEK | 2/5 puan indirimi sonrasında uygun PEK’e ait kalan MYÖ, GSS ve KVSK işveren payının yarısı | Kalan bakiyenin %50’si |
 
 2/5 puan indirimleri işverenin malullük, yaşlılık ve ölüm sigortası payına uygulanır; GSS, kısa vadeli sigorta kolları ve işveren işsizlik primi azaltılmaz. 2026’da imalat dışı oranının 2 puana düşürüldüğü ve imalat için 5 puanın sürdüğü resmi SGK açıklamasında belirtilmiştir. [SGK güncel teşvik/indirim sayfası](https://www.sgk.gov.tr/Content/Post/c52f99f0-da6c-4029-9b9a-a0d6f96a6a42/Guncel-Sigorta-Primi-Tesvik-Destek-ve-Indirimleri-2026-01-12-03-04-11) ve [ÇSGB 2026 işveren maliyet tablosu](https://www.csgb.gov.tr/poco-pages/asgari-ucret/) kaynak olarak config’e işlenmiştir.
 
@@ -96,6 +98,14 @@ Resmî SGK sayfasına göre 06111; 01.03.2011–31.12.2026 arasında işe alına
 ```
 
 `sgk_debt_status` için `clear` veya `restructured_current` kabul edilir. SGK teşvik sayfası faydayı prime esas kazanç üzerinden hesaplanan işveren sigorta primi payının tamamı olarak tanımlar. [SGK 2011/45 Genelgesi](https://destekal.sgk.gov.tr/dokumanlar/2011-45.pdf), 5510 kapsamındaki puan indiriminin önce, 06111’in kalan işveren payına sonra uygulanacağını açıklar. Bu nedenle motor 2/5 puan indirimini ayrı bir tasarruf satırı olarak hesaplar; ardından 06111 kalan `employer_long_term`, `employer_health` ve `employer_short_term` bakiyelerini kapatır. İşveren işsizlik primi `employer_unemployment` kapsam dışındadır ve ödenmeye devam eder.
+
+### 4691/5746 ücret ve SGK teşvik sözleşmesi
+
+`wage_tax_incentives` içinde `technopark_4691` veya `rd_5746` seçilir; ikisi aynı çalışan-dönem hesabında birlikte kullanılamaz. Çağıran sistem zaman kaydı, bölge/proje onayı, personel türü ve diğer uygunluk belgelerini dışarıda doğrular; motora yalnız `eligible_gross_amount` ile capabilities yanıtında ilan edilen boolean/enum fact’leri gönderir. 2026 paketinde motor uygun brütü `33.030 × 40 = 1.321.200 TL` ile sınırlar.
+
+4691 için stopaj terkin oranı %100’dür. 5746 için `qualification_band`; `doctoral_or_supported_masters` olduğunda %95, `masters_or_supported_bachelors` olduğunda %90, `other` olduğunda %80 oranını seçer. Bu oran çalışanın gelir vergisi kesintisini azaltmaz: kesinti `bases.income_tax`, işverende kalan terkin `bases.income_tax_withholding_relief`, vergi dairesine ödenecek bakiye `bases.income_tax_payable` olarak ayrılır. GİB 311 Seri No.lu Tebliğ stopaj teşvikinin işverene kaldığını; GVK 331 ve 5746 Seri No:10 ise 40 kat hesabını açıklar. Damga vergisi istisnası ayrı hesaplanır ve çalışan netini etkiler; 5746 Seri No:11 ile aynı 40 kat sınırına tabidir.
+
+5746/15746 SGK desteği, ücret vergi rejiminden bağımsız `sgk_5746_15746` claim’idir. `eligible_premium_base`, dış süreçte doğrulanmış uygun PEK olmalı ve motorun hesapladığı SGK matrahını aşmamalıdır. Motor önce normal puan indirimini, sonra bu PEK’e isabet eden kalan `employer_long_term`, `employer_health` ve `employer_short_term` tutarlarının %50’sini uygular. İşveren işsizlik primi kapsam dışıdır. Aynı prim bileşenlerini kapatan 06111 ile birlikte seçim reddedilir.
 
 ### 2026 asgari ücret desteği
 
@@ -160,7 +170,7 @@ Mevcut 2/5 puan kuralları geriye uyumlu `employer_long_term_rate_reduction` tü
 }
 ```
 
-Desteklenen hedefler `employer_long_term`, `employer_health`, `employer_short_term` ve `employer_unemployment` değerleridir. Oran, hedeflenen her bileşenin config’teki temel oranını aşamaz. Aynı hesap aşamasında aynı prim bileşenini hedefleyen iki sabit indirim veya iki kalan-bakiye desteği reddedilir. `employer_premium_remaining_balance_coverage` türü ise sabit puan indirimlerinden sonra çalıştığı için aynı bileşende sabit indirimle bilinçli olarak koordine edilebilir; bu türde `rate` bulunmaz.
+Desteklenen hedefler `employer_long_term`, `employer_health`, `employer_short_term` ve `employer_unemployment` değerleridir. Oran, hedeflenen her bileşenin config’teki temel oranını aşamaz. Aynı hesap aşamasında aynı prim bileşenini hedefleyen iki sabit indirim veya iki kalan-bakiye desteği reddedilir. `employer_premium_remaining_balance_coverage` sabit indirimlerden sonra kalan bakiyenin tamamını kapatır ve `rate` içermez. 5746 için eklenen `employer_premium_remaining_balance_rate_coverage` ise claim’deki `eligible_premium_base` üzerinde kalan bakiyenin config `rate` oranını karşılar. İki kalan-bakiye türü de sabit puan indirimiyle bilinçli olarak koordine edilebilir.
 
 Bu teknik desteğin bulunması herhangi bir teşviki kendiliğinden hukuken geçerli yapmaz. Yeni kural ancak resmi kaynak, yürürlük tarihleri, uygunluk sözleşmesi ve benchmark testleri tamamlandıktan sonra dönem config’ine eklenmelidir.
 

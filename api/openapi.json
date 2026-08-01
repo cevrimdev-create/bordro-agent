@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Bordro Agent API",
-    "version": "0.7.0",
+    "version": "0.8.0",
     "description": "Stateless, config-driven Türkiye payroll calculation API. The current service has no built-in authentication and must be placed behind a trusted gateway before public deployment."
   },
   "paths": {
@@ -189,6 +189,13 @@
           "33030.00"
         ]
       },
+      "Rate": {
+        "type": "string",
+        "pattern": "^(0(\\.[0-9]{1,6})?|1(\\.0{1,6})?)$",
+        "examples": [
+          "0.95"
+        ]
+      },
       "ClaimFactValue": {
         "oneOf": [
           {
@@ -344,6 +351,46 @@
           "eligibility_confirmed": {
             "type": "boolean"
           },
+          "eligible_premium_base": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              }
+            ],
+            "description": "Externally verified eligible PEK; required only for proportional remaining-balance incentives such as 5746/15746"
+          },
+          "facts": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ClaimFactValue"
+            }
+          }
+        }
+      },
+      "WageTaxIncentiveClaim": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "eligibility_confirmed",
+          "eligible_gross_amount"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "eligibility_confirmed": {
+            "type": "boolean"
+          },
+          "eligible_gross_amount": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              }
+            ],
+            "description": "Gross wage allocated by the caller to verified 4691/5746 work before the configured statutory cap"
+          },
           "facts": {
             "type": "object",
             "additionalProperties": {
@@ -430,7 +477,7 @@
           "rule_set_version": {
             "type": "string",
             "examples": [
-              "tr-2026.06"
+              "tr-2026.07"
             ]
           },
           "period": {
@@ -458,6 +505,14 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/IncentiveClaim"
+            },
+            "default": []
+          },
+          "wage_tax_incentives": {
+            "type": "array",
+            "maxItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/WageTaxIncentiveClaim"
             },
             "default": []
           },
@@ -553,6 +608,61 @@
           }
         }
       },
+      "WageTaxIncentiveLineItem": {
+        "type": "object",
+        "required": [
+          "code",
+          "description",
+          "eligible_gross_amount",
+          "capped_eligible_gross_amount",
+          "gross_limit",
+          "income_tax_relief_rate",
+          "income_tax_withholding_relief",
+          "stamp_tax_exempt_base",
+          "stamp_tax_relief",
+          "rule_id",
+          "source_ids"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "eligible_gross_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "capped_eligible_gross_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "gross_limit": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "income_tax_relief_rate": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "income_tax_withholding_relief": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "stamp_tax_exempt_base": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "stamp_tax_relief": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "source_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "EmployerSupportLineItem": {
         "type": "object",
         "required": [
@@ -601,8 +711,11 @@
           "income_tax_base",
           "income_tax_before_exemption",
           "income_tax_exemption",
+          "income_tax_withholding_relief",
+          "income_tax_payable",
           "stamp_tax_gross",
           "stamp_tax_exempt",
+          "stamp_tax_incentive_exempt",
           "stamp_tax_base",
           "stamp_tax"
         ],
@@ -631,11 +744,35 @@
           "income_tax_exemption": {
             "$ref": "#/components/schemas/Money"
           },
+          "income_tax_withholding_relief": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              }
+            ],
+            "description": "Employer-side 4691/5746 withholding remission; employee income-tax withholding remains in income_tax"
+          },
+          "income_tax_payable": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              }
+            ],
+            "description": "Income tax payable to the tax office after employer withholding remission"
+          },
           "stamp_tax_gross": {
             "$ref": "#/components/schemas/Money"
           },
           "stamp_tax_exempt": {
             "$ref": "#/components/schemas/Money"
+          },
+          "stamp_tax_incentive_exempt": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              }
+            ],
+            "description": "Incremental gross stamp-tax exemption provided by the selected 4691/5746 regime beyond the minimum-wage exemption"
           },
           "stamp_tax_base": {
             "$ref": "#/components/schemas/Money"
@@ -694,6 +831,7 @@
           "employee_deductions",
           "employer_costs",
           "employer_incentives",
+          "employer_tax_incentives",
           "employer_supports",
           "taxes",
           "net_pay",
@@ -752,6 +890,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/LineItem"
+            }
+          },
+          "employer_tax_incentives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WageTaxIncentiveLineItem"
             }
           },
           "employer_supports": {
@@ -997,6 +1141,7 @@
           "net_pay_total",
           "employer_cost_total",
           "employer_incentives_total",
+          "employer_tax_incentives_total",
           "employer_supports_total"
         ],
         "properties": {
@@ -1021,6 +1166,9 @@
             "$ref": "#/components/schemas/Money"
           },
           "employer_incentives_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "employer_tax_incentives_total": {
             "$ref": "#/components/schemas/Money"
           },
           "employer_supports_total": {
@@ -1295,6 +1443,82 @@
           }
         }
       },
+      "WageTaxIncentiveCapability": {
+        "type": "object",
+        "required": [
+          "code",
+          "description",
+          "kind",
+          "stamp_tax_exemption",
+          "gross_limit_minimum_wage_multiplier",
+          "valid_from",
+          "valid_to",
+          "required_claim_facts",
+          "rule_id",
+          "source_ids"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["withholding_relief"]
+          },
+          "income_tax_relief_rate": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "income_tax_relief_rate_fact": {
+            "type": "string"
+          },
+          "income_tax_relief_rates": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Rate"
+            }
+          },
+          "stamp_tax_exemption": {
+            "type": "boolean"
+          },
+          "gross_limit_minimum_wage_multiplier": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "requires_technology_development_zone": {
+            "type": "boolean"
+          },
+          "requires_research_design_center": {
+            "type": "boolean"
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "valid_to": {
+            "type": "string",
+            "format": "date"
+          },
+          "required_claim_facts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClaimFactCapability"
+            }
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "source_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "EmployerSupportCapability": {
         "type": "object",
         "required": [
@@ -1361,6 +1585,7 @@
           "currency",
           "earning_types",
           "incentives",
+          "wage_tax_incentives",
           "employer_supports"
         ],
         "properties": {
@@ -1398,6 +1623,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/IncentiveCapability"
+            }
+          },
+          "wage_tax_incentives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WageTaxIncentiveCapability"
             }
           },
           "employer_supports": {

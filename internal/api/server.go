@@ -21,15 +21,16 @@ type Server struct {
 }
 
 type capabilitiesResponse struct {
-	ProfileID        string                      `json:"profile_id"`
-	RuleSetVersion   string                      `json:"rule_set_version"`
-	RuleSetSHA256    string                      `json:"rule_set_sha256"`
-	ValidFrom        string                      `json:"valid_from"`
-	ValidTo          string                      `json:"valid_to"`
-	Currency         string                      `json:"currency"`
-	EarningTypes     []earningCapability         `json:"earning_types"`
-	Incentives       []incentiveCapability       `json:"incentives"`
-	EmployerSupports []employerSupportCapability `json:"employer_supports"`
+	ProfileID         string                       `json:"profile_id"`
+	RuleSetVersion    string                       `json:"rule_set_version"`
+	RuleSetSHA256     string                       `json:"rule_set_sha256"`
+	ValidFrom         string                       `json:"valid_from"`
+	ValidTo           string                       `json:"valid_to"`
+	Currency          string                       `json:"currency"`
+	EarningTypes      []earningCapability          `json:"earning_types"`
+	Incentives        []incentiveCapability        `json:"incentives"`
+	WageTaxIncentives []wageTaxIncentiveCapability `json:"wage_tax_incentives"`
+	EmployerSupports  []employerSupportCapability  `json:"employer_supports"`
 }
 
 type earningCapability struct {
@@ -75,6 +76,24 @@ type incentiveCapability struct {
 	RequiredClaimFacts    []claimFactCapability `json:"required_claim_facts"`
 	RuleID                string                `json:"rule_id"`
 	SourceIDs             []string              `json:"source_ids"`
+}
+
+type wageTaxIncentiveCapability struct {
+	Code                              string                `json:"code"`
+	Description                       string                `json:"description"`
+	Kind                              string                `json:"kind"`
+	IncomeTaxReliefRate               *string               `json:"income_tax_relief_rate,omitempty"`
+	IncomeTaxReliefRateFact           string                `json:"income_tax_relief_rate_fact,omitempty"`
+	IncomeTaxReliefRates              map[string]string     `json:"income_tax_relief_rates,omitempty"`
+	StampTaxExemption                 bool                  `json:"stamp_tax_exemption"`
+	GrossLimitMinimumWageMultiplier   int64                 `json:"gross_limit_minimum_wage_multiplier"`
+	RequiresTechnologyDevelopmentZone *bool                 `json:"requires_technology_development_zone,omitempty"`
+	RequiresResearchDesignCenter      *bool                 `json:"requires_research_design_center,omitempty"`
+	ValidFrom                         string                `json:"valid_from"`
+	ValidTo                           string                `json:"valid_to"`
+	RequiredClaimFacts                []claimFactCapability `json:"required_claim_facts"`
+	RuleID                            string                `json:"rule_id"`
+	SourceIDs                         []string              `json:"source_ids"`
 }
 
 type claimFactCapability struct {
@@ -214,16 +233,55 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 			SourceIDs:          sourceIDs,
 		})
 	}
+	wageTaxIncentives := make([]wageTaxIncentiveCapability, 0, len(s.config.WageTaxIncentives))
+	for _, incentive := range s.config.WageTaxIncentives {
+		var fixedRate *string
+		if incentive.IncomeTaxReliefRate != nil {
+			value := incentive.IncomeTaxReliefRate.String()
+			fixedRate = &value
+		}
+		rates := make(map[string]string, len(incentive.IncomeTaxReliefRates))
+		for value, rate := range incentive.IncomeTaxReliefRates {
+			rates[value] = rate.String()
+		}
+		requiredFacts := make([]claimFactCapability, 0, len(incentive.RequiredClaimFacts))
+		for _, requirement := range incentive.RequiredClaimFacts {
+			requiredFacts = append(requiredFacts, claimFactCapability{
+				Code:            requirement.Code,
+				Type:            requirement.Type,
+				ExpectedBoolean: requirement.ExpectedBoolean,
+				AllowedValues:   append([]string(nil), requirement.AllowedValues...),
+			})
+		}
+		wageTaxIncentives = append(wageTaxIncentives, wageTaxIncentiveCapability{
+			Code:                              incentive.Code,
+			Description:                       incentive.Description,
+			Kind:                              incentive.Kind,
+			IncomeTaxReliefRate:               fixedRate,
+			IncomeTaxReliefRateFact:           incentive.IncomeTaxReliefRateFact,
+			IncomeTaxReliefRates:              rates,
+			StampTaxExemption:                 incentive.StampTaxExemption,
+			GrossLimitMinimumWageMultiplier:   incentive.GrossLimitMinimumWageMultiplier,
+			RequiresTechnologyDevelopmentZone: incentive.RequiresTechnologyDevelopmentZone,
+			RequiresResearchDesignCenter:      incentive.RequiresResearchDesignCenter,
+			ValidFrom:                         incentive.ValidFrom,
+			ValidTo:                           incentive.ValidTo,
+			RequiredClaimFacts:                requiredFacts,
+			RuleID:                            incentive.RuleID,
+			SourceIDs:                         incentive.SourceIDs(),
+		})
+	}
 	writeJSON(w, http.StatusOK, capabilitiesResponse{
-		ProfileID:        s.config.ProfileID,
-		RuleSetVersion:   s.config.RuleSetVersion,
-		RuleSetSHA256:    s.config.ArtifactSHA256,
-		ValidFrom:        s.config.ValidFrom,
-		ValidTo:          s.config.ValidTo,
-		Currency:         s.config.Currency,
-		EarningTypes:     earningTypes,
-		Incentives:       incentives,
-		EmployerSupports: employerSupports,
+		ProfileID:         s.config.ProfileID,
+		RuleSetVersion:    s.config.RuleSetVersion,
+		RuleSetSHA256:     s.config.ArtifactSHA256,
+		ValidFrom:         s.config.ValidFrom,
+		ValidTo:           s.config.ValidTo,
+		Currency:          s.config.Currency,
+		EarningTypes:      earningTypes,
+		Incentives:        incentives,
+		WageTaxIncentives: wageTaxIncentives,
+		EmployerSupports:  employerSupports,
 	})
 }
 

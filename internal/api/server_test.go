@@ -180,6 +180,46 @@ func TestCapabilitiesDescribesMinimumWageSupport(t *testing.T) {
 	}
 }
 
+func TestCapabilitiesDescribesResearchIncentives(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.07.json"))
+	if err != nil {
+		t.Fatalf("load research incentive config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var response capabilitiesResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(response.WageTaxIncentives) != 2 {
+		t.Fatalf("unexpected wage-tax capabilities: %#v", response.WageTaxIncentives)
+	}
+	technopark := response.WageTaxIncentives[0]
+	if technopark.Code != "technopark_4691" || technopark.IncomeTaxReliefRate == nil || *technopark.IncomeTaxReliefRate != "1" || technopark.GrossLimitMinimumWageMultiplier != 40 {
+		t.Fatalf("unexpected 4691 capability: %#v", technopark)
+	}
+	rd := response.WageTaxIncentives[1]
+	if rd.Code != "rd_5746" || rd.IncomeTaxReliefRateFact != "qualification_band" || rd.IncomeTaxReliefRates["other"] != "0.8" {
+		t.Fatalf("unexpected 5746 capability: %#v", rd)
+	}
+	var sgk5746 *incentiveCapability
+	for index := range response.Incentives {
+		if response.Incentives[index].Code == "sgk_5746_15746" {
+			sgk5746 = &response.Incentives[index]
+			break
+		}
+	}
+	if sgk5746 == nil || sgk5746.Kind != rules.IncentiveKindEmployerRemainingBalanceRateCoverage || sgk5746.Rate == nil || *sgk5746.Rate != "0.5" {
+		t.Fatalf("unexpected SGK 5746 capability: %#v", sgk5746)
+	}
+}
+
 func TestCapabilitiesDescribesSchema2EarningTreatments(t *testing.T) {
 	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.04.json"))
 	if err != nil {

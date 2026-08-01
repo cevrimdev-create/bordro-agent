@@ -57,6 +57,7 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		return domain.CalculationResult{}, err
 	}
 	appliedIncentives := e.appliedIncentives(in)
+	appliedWageTaxIncentives := e.appliedWageTaxIncentives(in)
 	appliedEmployerSupports := e.appliedEmployerSupports(in)
 
 	result := domain.CalculationResult{
@@ -69,9 +70,10 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 			"Standart özel sektör 4/a aylık brüt ücret hesabı uygulandı.",
 			"Kümülatif gelir vergisi ve asgari ücret istisnası matrahları prior_state üzerinden alındı ve next_state olarak döndürüldü.",
 		},
-		Earnings:           []domain.EarningLineItem{},
-		EmployerIncentives: []domain.LineItem{},
-		EmployerSupports:   []domain.EmployerSupportLineItem{},
+		Earnings:              []domain.EarningLineItem{},
+		EmployerIncentives:    []domain.LineItem{},
+		EmployerTaxIncentives: []domain.WageTaxIncentiveLineItem{},
+		EmployerSupports:      []domain.EmployerSupportLineItem{},
 	}
 	if len(appliedIncentives) == 0 {
 		result.Warnings = append(result.Warnings, domain.Warning{
@@ -263,7 +265,70 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		result.Explanations = append(result.Explanations, "Asgari ücret gelir vergisi istisnası uygulandı.")
 	}
 
-	stampTaxExempt := money.Min(stampTaxGross, minimumWageGross)
+	var incomeTaxWithholdingRelief money.Money
+	incomeTaxPayable := incomeTax
+	var wageTaxGrossLimit money.Money
+	var appliedWageTaxRate money.Rate
+	var appliedWageTaxEligibleGross money.Money
+	var appliedWageTaxCappedGross money.Money
+	if len(appliedWageTaxIncentives) > 0 {
+		applied := appliedWageTaxIncentives[0]
+		if applied.Claim.EligibleGrossAmount > incomeTaxGross {
+			return domain.CalculationResult{}, &ValidationError{Issues: []Issue{{
+				Code:    "wage_tax_incentive_base_exceeds_wage",
+				Field:   applied.Field + ".eligible_gross_amount",
+				Message: "uygun brüt ücret gelir vergisine tabi brüt kazanç toplamını aşamaz",
+			}}}
+		}
+		wageTaxGrossLimit, err = checkedMulInt(params.MonthlyGrossMinimumWage, applied.Rule.GrossLimitMinimumWageMultiplier, applied.Field+".eligible_gross_amount")
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
+		appliedWageTaxEligibleGross = applied.Claim.EligibleGrossAmount
+		appliedWageTaxCappedGross = money.Min(appliedWageTaxEligibleGross, wageTaxGrossLimit)
+		eligibleCumulativeTaxBase, addErr := checkedAdd(priorTaxBase, appliedWageTaxCappedGross, applied.Field+".eligible_gross_amount")
+		if addErr != nil {
+			return domain.CalculationResult{}, addErr
+		}
+		eligibleGrossTax, taxErr := e.taxDelta(priorTaxBase, eligibleCumulativeTaxBase, applied.Field+".eligible_gross_amount")
+		if taxErr != nil {
+			return domain.CalculationResult{}, taxErr
+		}
+		eligibleTaxAfterMinimumWage, subErr := checkedSub(eligibleGrossTax, incomeTaxExemption, applied.Field+".eligible_gross_amount")
+		if subErr != nil {
+			return domain.CalculationResult{}, subErr
+		}
+		if eligibleTaxAfterMinimumWage < 0 {
+			eligibleTaxAfterMinimumWage = 0
+		}
+		eligibleTaxAfterMinimumWage = money.Min(eligibleTaxAfterMinimumWage, incomeTax)
+		appliedWageTaxRate, err = wageTaxReliefRate(applied)
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
+		incomeTaxWithholdingRelief, err = checkedRate(appliedWageTaxRate, eligibleTaxAfterMinimumWage, applied.Field+".eligible_gross_amount")
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
+		incomeTaxPayable, err = checkedSub(incomeTax, incomeTaxWithholdingRelief, applied.Field+".eligible_gross_amount")
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
+	}
+
+	minimumWageStampTaxExempt := money.Min(stampTaxGross, minimumWageGross)
+	stampTaxExempt := minimumWageStampTaxExempt
+	var stampTaxIncentiveExempt money.Money
+	if len(appliedWageTaxIncentives) > 0 && appliedWageTaxIncentives[0].Rule.StampTaxExemption {
+		incentiveExemptTarget := money.Min(stampTaxGross, appliedWageTaxCappedGross)
+		if incentiveExemptTarget > stampTaxExempt {
+			stampTaxIncentiveExempt, err = checkedSub(incentiveExemptTarget, stampTaxExempt, appliedWageTaxIncentives[0].Field+".eligible_gross_amount")
+			if err != nil {
+				return domain.CalculationResult{}, err
+			}
+			stampTaxExempt = incentiveExemptTarget
+		}
+	}
 	stampTaxBase, err := checkedSub(stampTaxGross, stampTaxExempt, "earnings")
 	if err != nil {
 		return domain.CalculationResult{}, err
@@ -277,6 +342,30 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 	}
 	if stampTaxExempt > 0 {
 		result.Explanations = append(result.Explanations, "Asgari ücret damga vergisi istisnası uygulandı.")
+	}
+	var stampTaxRelief money.Money
+	if stampTaxIncentiveExempt > 0 {
+		stampTaxRelief, err = checkedRate(params.StampTaxRate, stampTaxIncentiveExempt, "wage_tax_incentives")
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
+	}
+	if len(appliedWageTaxIncentives) > 0 {
+		applied := appliedWageTaxIncentives[0]
+		result.EmployerTaxIncentives = append(result.EmployerTaxIncentives, domain.WageTaxIncentiveLineItem{
+			Code:                       applied.Rule.Code,
+			Description:                applied.Rule.Description,
+			EligibleGrossAmount:        appliedWageTaxEligibleGross,
+			CappedEligibleGrossAmount:  appliedWageTaxCappedGross,
+			GrossLimit:                 wageTaxGrossLimit,
+			IncomeTaxReliefRate:        appliedWageTaxRate,
+			IncomeTaxWithholdingRelief: incomeTaxWithholdingRelief,
+			StampTaxExemptBase:         stampTaxIncentiveExempt,
+			StampTaxRelief:             stampTaxRelief,
+			RuleID:                     applied.Rule.RuleID,
+			SourceIDs:                  applied.Rule.SourceIDs(),
+		})
+		result.Explanations = append(result.Explanations, applied.Rule.Description+" uygulandı; gelir vergisi kesintisi ile işveren stopaj terkini ayrı gösterildi.")
 	}
 
 	employerRates := map[string]money.Rate{
@@ -315,34 +404,55 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		if !incentive.CoversRemainingBalance() {
 			continue
 		}
-		for _, component := range incentive.TargetComponents() {
-			remaining, err := checkedRate(employerRates[component], sgkBase, "incentives")
-			if err != nil {
-				return domain.CalculationResult{}, err
-			}
-			incentiveAmounts[incentive.Code], err = checkedAdd(incentiveAmounts[incentive.Code], remaining, "incentives")
-			if err != nil {
-				return domain.CalculationResult{}, err
-			}
-			employerRates[component] = 0
+		if incentive.CoversRemainingBalanceByRate() && incentive.Claim.EligiblePremiumBase > sgkBase {
+			return domain.CalculationResult{}, &ValidationError{Issues: []Issue{{
+				Code:    "incentive_base_exceeds_sgk_base",
+				Field:   incentive.Field + ".eligible_premium_base",
+				Message: "teşvike uygun PEK hesaplanan SGK matrahını aşamaz",
+			}}}
 		}
 	}
-	employerLongTerm, err := checkedRate(employerRates[rules.EmployerComponentLongTerm], sgkBase, "earnings")
-	if err != nil {
-		return domain.CalculationResult{}, err
+	employerComponentAmounts := make(map[string]money.Money, len(employerRates))
+	for component, rate := range employerRates {
+		employerComponentAmounts[component], err = checkedRate(rate, sgkBase, "incentives")
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
 	}
-	employerHealth, err := checkedRate(employerRates[rules.EmployerComponentHealth], sgkBase, "earnings")
-	if err != nil {
-		return domain.CalculationResult{}, err
+	for _, incentive := range appliedIncentives {
+		if !incentive.CoversRemainingBalance() {
+			continue
+		}
+		eligibleBase := sgkBase
+		coverageRate := money.Rate(1_000_000)
+		if incentive.CoversRemainingBalanceByRate() {
+			eligibleBase = incentive.Claim.EligiblePremiumBase
+			coverageRate = *incentive.Rate
+		}
+		for _, component := range incentive.TargetComponents() {
+			eligibleRemaining, err := checkedRate(employerRates[component], eligibleBase, "incentives")
+			if err != nil {
+				return domain.CalculationResult{}, err
+			}
+			covered, err := checkedRate(coverageRate, eligibleRemaining, "incentives")
+			if err != nil {
+				return domain.CalculationResult{}, err
+			}
+			covered = money.Min(covered, employerComponentAmounts[component])
+			incentiveAmounts[incentive.Code], err = checkedAdd(incentiveAmounts[incentive.Code], covered, "incentives")
+			if err != nil {
+				return domain.CalculationResult{}, err
+			}
+			employerComponentAmounts[component], err = checkedSub(employerComponentAmounts[component], covered, "incentives")
+			if err != nil {
+				return domain.CalculationResult{}, err
+			}
+		}
 	}
-	employerShortTerm, err := checkedRate(employerRates[rules.EmployerComponentShortTerm], sgkBase, "earnings")
-	if err != nil {
-		return domain.CalculationResult{}, err
-	}
-	employerUnemployment, err := checkedRate(employerRates[rules.EmployerComponentUnemployment], sgkBase, "earnings")
-	if err != nil {
-		return domain.CalculationResult{}, err
-	}
+	employerLongTerm := employerComponentAmounts[rules.EmployerComponentLongTerm]
+	employerHealth := employerComponentAmounts[rules.EmployerComponentHealth]
+	employerShortTerm := employerComponentAmounts[rules.EmployerComponentShortTerm]
+	employerUnemployment := employerComponentAmounts[rules.EmployerComponentUnemployment]
 	employerSocial, err := checkedAdd(employerLongTerm, employerHealth, "earnings")
 	if err != nil {
 		return domain.CalculationResult{}, err
@@ -358,6 +468,12 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 	employerTotal, err = checkedAdd(employerTotal, employerUnemployment, "earnings")
 	if err != nil {
 		return domain.CalculationResult{}, err
+	}
+	if incomeTaxWithholdingRelief > 0 {
+		employerTotal, err = checkedSub(employerTotal, incomeTaxWithholdingRelief, "wage_tax_incentives")
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
 	}
 	for _, appliedSupport := range appliedEmployerSupports {
 		supportAmount, err := appliedSupport.Rule.UnitAmount.MulIntChecked(int64(appliedSupport.Claim.AllocatedEligiblePremiumDays))
@@ -397,8 +513,11 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		IncomeTaxBase:               incomeTaxBase,
 		IncomeTaxBeforeExemption:    incomeTaxBeforeExemption,
 		IncomeTaxExemption:          incomeTaxExemption,
+		IncomeTaxWithholdingRelief:  incomeTaxWithholdingRelief,
+		IncomeTaxPayable:            incomeTaxPayable,
 		StampTaxGross:               stampTaxGross,
 		StampTaxExempt:              stampTaxExempt,
+		StampTaxIncentiveExempt:     stampTaxIncentiveExempt,
 		StampTaxBase:                stampTaxBase,
 		StampTax:                    stampTax,
 	}
@@ -409,7 +528,7 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		line("stamp_tax", "Damga vergisi kesintisi", stampTax, e.config.RuleRefs.StampTax),
 	}
 	result.Taxes = []domain.LineItem{
-		line("income_tax", "Gelir vergisi", incomeTax, e.config.RuleRefs.IncomeTax),
+		line("income_tax", "Terkin sonrası vergi dairesine ödenecek gelir vergisi", incomeTaxPayable, e.config.RuleRefs.IncomeTax),
 		line("stamp_tax", "Damga vergisi", stampTax, e.config.RuleRefs.StampTax),
 	}
 	result.EmployerCosts = []domain.LineItem{
@@ -476,6 +595,12 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		addTrace(&result, appliedSupport.Rule.RuleID, appliedSupport.Rule.SourceID, e.config)
 		for _, sourceID := range appliedSupport.Rule.AdditionalSourceIDs {
 			addTrace(&result, appliedSupport.Rule.RuleID, sourceID, e.config)
+		}
+	}
+	for _, applied := range appliedWageTaxIncentives {
+		addTrace(&result, applied.Rule.RuleID, applied.Rule.SourceID, e.config)
+		for _, sourceID := range applied.Rule.AdditionalSourceIDs {
+			addTrace(&result, applied.Rule.RuleID, sourceID, e.config)
 		}
 	}
 
@@ -727,6 +852,11 @@ func accumulateBatchTotals(totals *domain.BatchCalculationTotals, result domain.
 			return err
 		}
 	}
+	for _, item := range result.EmployerTaxIncentives {
+		if err := add(&totals.EmployerTaxIncentivesTotal, item.IncomeTaxWithholdingRelief, "employer_tax_incentives_total"); err != nil {
+			return err
+		}
+	}
 	for _, item := range result.EmployerSupports {
 		if err := add(&totals.EmployerSupportsTotal, item.Amount, "employer_supports_total"); err != nil {
 			return err
@@ -971,6 +1101,13 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 			add("incentive_not_applicable", field+".code", "teşvik kodu company.manufacturing bilgisiyle uyumlu değil")
 		}
 		validateIncentiveClaimFacts(claim, incentive, field, add)
+		if incentive.CoversRemainingBalanceByRate() {
+			if claim.EligiblePremiumBase <= 0 {
+				add("missing_required_fact", field+".eligible_premium_base", "oranlı kalan prim desteği için doğrulanmış uygun PEK tutarı pozitif olmalıdır")
+			}
+		} else if claim.EligiblePremiumBase != 0 {
+			add("unexpected_incentive_base", field+".eligible_premium_base", "bu teşvik türü eligible_premium_base kabul etmez")
+		}
 		if previous, exists := seenIncentiveGroups[incentive.MutuallyExclusiveGroup]; exists {
 			add("conflicting_incentives", field+".code", "teşvik kodu "+previous+" ile aynı karşılıklı dışlama grubunda")
 		} else {
@@ -986,6 +1123,50 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 			} else {
 				seenComponents[component] = incentive.Code
 			}
+		}
+	}
+
+	seenWageTaxCodes := make(map[string]struct{}, len(in.WageTaxIncentives))
+	seenWageTaxGroups := make(map[string]string, len(in.WageTaxIncentives))
+	for index, claim := range in.WageTaxIncentives {
+		field := fmt.Sprintf("wage_tax_incentives[%d]", index)
+		if index > 0 {
+			add("conflicting_wage_tax_incentives", field+".code", "bir çalışan-dönem hesabında yalnızca bir ücret vergi teşvik rejimi uygulanabilir")
+		}
+		if claim.Code == "" {
+			add("missing_required_fact", field+".code", "ücret vergi teşviki kodu zorunludur")
+			continue
+		}
+		if _, duplicate := seenWageTaxCodes[claim.Code]; duplicate {
+			add("duplicate_wage_tax_incentive", field+".code", "aynı ücret vergi teşviki yalnızca bir kez gönderilebilir")
+			continue
+		}
+		seenWageTaxCodes[claim.Code] = struct{}{}
+		incentive, exists := e.config.WageTaxIncentive(claim.Code)
+		if !exists {
+			add("unknown_wage_tax_incentive_code", field+".code", "ücret vergi teşviki kodu config içinde tanımlı değil")
+			continue
+		}
+		if !claim.EligibilityConfirmed {
+			add("wage_tax_incentive_not_confirmed", field+".eligibility_confirmed", "ücret vergi teşviki uygunluğu çağıran sistem tarafından doğrulanmalıdır")
+		}
+		if claim.EligibleGrossAmount <= 0 {
+			add("invalid_amount", field+".eligible_gross_amount", "doğrulanmış uygun brüt ücret pozitif olmalıdır")
+		}
+		if periodErr == nil && !rulePeriodSupported(incentive.ValidFrom, incentive.ValidTo, in.Period) {
+			add("wage_tax_incentive_not_valid_for_period", field+".code", "ücret vergi teşviki hesaplanan period için yürürlükte değil")
+		}
+		if incentive.RequiresTechnologyDevelopmentZone != nil && *incentive.RequiresTechnologyDevelopmentZone != in.Company.TechnologyDevelopmentZone {
+			add("wage_tax_incentive_not_applicable", field+".code", "teşvik company.technology_development_zone bilgisiyle uyumlu değil")
+		}
+		if incentive.RequiresResearchDesignCenter != nil && *incentive.RequiresResearchDesignCenter != in.Company.ResearchDesignCenter {
+			add("wage_tax_incentive_not_applicable", field+".code", "teşvik company.research_design_center bilgisiyle uyumlu değil")
+		}
+		validateWageTaxIncentiveClaimFacts(claim, incentive, field, add)
+		if previous, duplicate := seenWageTaxGroups[incentive.MutuallyExclusiveGroup]; duplicate {
+			add("conflicting_wage_tax_incentives", field+".code", "ücret vergi teşviki "+previous+" ile aynı karşılıklı dışlama grubunda")
+		} else {
+			seenWageTaxGroups[incentive.MutuallyExclusiveGroup] = incentive.Code
 		}
 	}
 
@@ -1151,6 +1332,15 @@ func validateIncentiveClaimFacts(claim domain.IncentiveClaim, incentive rules.In
 	})
 }
 
+func validateWageTaxIncentiveClaimFacts(claim domain.WageTaxIncentiveClaim, incentive rules.WageTaxIncentiveRule, field string, add func(string, string, string)) {
+	validateClaimFacts(claim.Facts, incentive.RequiredClaimFacts, field, add, claimFactIssueCodes{
+		missing:     "missing_wage_tax_incentive_fact",
+		invalidType: "invalid_wage_tax_incentive_fact_type",
+		unsatisfied: "wage_tax_incentive_fact_not_satisfied",
+		unknown:     "unknown_wage_tax_incentive_fact",
+	})
+}
+
 func validateEmployerSupportClaimFacts(claim domain.EmployerSupportClaim, support rules.EmployerSupportRule, field string, add func(string, string, string)) {
 	validateClaimFacts(claim.Facts, support.RequiredClaimFacts, field, add, claimFactIssueCodes{
 		missing:     "missing_employer_support_fact",
@@ -1218,18 +1408,71 @@ func validateClaimFacts(facts map[string]domain.ClaimFactValue, required []rules
 	}
 }
 
-func (e *Engine) appliedIncentives(in domain.CalculationInput) []rules.IncentiveRule {
+type appliedIncentive struct {
+	rules.IncentiveRule
+	Claim domain.IncentiveClaim
+	Field string
+}
+
+func (e *Engine) appliedIncentives(in domain.CalculationInput) []appliedIncentive {
 	if len(in.Incentives) == 0 {
 		return nil
 	}
-	applied := make([]rules.IncentiveRule, 0, len(in.Incentives))
-	for _, claim := range in.Incentives {
+	applied := make([]appliedIncentive, 0, len(in.Incentives))
+	for index, claim := range in.Incentives {
 		incentive, exists := e.config.Incentive(claim.Code)
 		if exists {
-			applied = append(applied, incentive)
+			applied = append(applied, appliedIncentive{
+				IncentiveRule: incentive,
+				Claim:         claim,
+				Field:         fmt.Sprintf("incentives[%d]", index),
+			})
 		}
 	}
 	return applied
+}
+
+type appliedWageTaxIncentive struct {
+	Rule  rules.WageTaxIncentiveRule
+	Claim domain.WageTaxIncentiveClaim
+	Field string
+}
+
+func (e *Engine) appliedWageTaxIncentives(in domain.CalculationInput) []appliedWageTaxIncentive {
+	if len(in.WageTaxIncentives) == 0 {
+		return nil
+	}
+	applied := make([]appliedWageTaxIncentive, 0, len(in.WageTaxIncentives))
+	for index, claim := range in.WageTaxIncentives {
+		incentive, exists := e.config.WageTaxIncentive(claim.Code)
+		if exists {
+			applied = append(applied, appliedWageTaxIncentive{
+				Rule:  incentive,
+				Claim: claim,
+				Field: fmt.Sprintf("wage_tax_incentives[%d]", index),
+			})
+		}
+	}
+	return applied
+}
+
+func wageTaxReliefRate(applied appliedWageTaxIncentive) (money.Rate, error) {
+	if applied.Rule.IncomeTaxReliefRate != nil {
+		return *applied.Rule.IncomeTaxReliefRate, nil
+	}
+	fact, exists := applied.Claim.Facts[applied.Rule.IncomeTaxReliefRateFact]
+	if !exists {
+		return 0, fmt.Errorf("%s: missing configured relief-rate fact", applied.Field)
+	}
+	value, validType := fact.Enum()
+	if !validType {
+		return 0, fmt.Errorf("%s: configured relief-rate fact is not an enum", applied.Field)
+	}
+	rate, exists := applied.Rule.IncomeTaxRateForValue(value)
+	if !exists {
+		return 0, fmt.Errorf("%s: no relief rate configured for %q", applied.Field, value)
+	}
+	return rate, nil
 }
 
 type appliedEmployerSupport struct {

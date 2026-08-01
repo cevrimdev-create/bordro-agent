@@ -83,6 +83,36 @@ func TestCalculationInputDecodesEarningSegmentsStrictly(t *testing.T) {
 	}
 }
 
+func TestCalculationInputDecodesResearchIncentiveAmountsStrictly(t *testing.T) {
+	payload := `{
+		"company":{"manufacturing":false},
+		"employee":{"retired_or_sgdp":false},
+		"earnings":[{"amount":"100000.00"}],
+		"incentives":[{"code":"sgk_5746_15746","eligibility_confirmed":true,"eligible_premium_base":"50000.00"}],
+		"wage_tax_incentives":[{"code":"rd_5746","eligibility_confirmed":true,"eligible_gross_amount":"100000.00"}],
+		"prior_state":{
+			"as_of_period":"",
+			"cumulative_income_tax_base_before_period":"0.00",
+			"cumulative_minimum_wage_tax_base_before_period":"0.00"
+		}
+	}`
+	var input CalculationInput
+	if err := json.Unmarshal([]byte(payload), &input); err != nil {
+		t.Fatalf("unmarshal research incentives: %v", err)
+	}
+	if len(input.Incentives) != 1 || input.Incentives[0].EligiblePremiumBase.String() != "50000.00" {
+		t.Fatalf("unexpected SGK incentive: %#v", input.Incentives)
+	}
+	if len(input.WageTaxIncentives) != 1 || input.WageTaxIncentives[0].EligibleGrossAmount.String() != "100000.00" {
+		t.Fatalf("unexpected wage-tax incentive: %#v", input.WageTaxIncentives)
+	}
+
+	unknown := strings.Replace(payload, `"eligible_gross_amount":"100000.00"`, `"eligible_gross_amount":"100000.00","unknown":true`, 1)
+	if err := json.Unmarshal([]byte(unknown), &input); err == nil || !strings.Contains(err.Error(), "unknown field") {
+		t.Fatalf("got error %v, want nested unknown field error", err)
+	}
+}
+
 func TestClaimFactValueJSONTypes(t *testing.T) {
 	for _, test := range []struct {
 		name  string

@@ -113,6 +113,8 @@ Motorun teknik teşvik modeli işveren prim faydasını tek bir toplam oran olar
 
 `tr-2026.06`, 7577 sayılı Kanun ve SGK 2026/12 Genelgesi doğrultusunda yemek bedelinin SGK günlük istisnasını tarih dilimli hale getirir: 1 Ocak–16 Nisan 2026 için 158 TL, 17 Nisan 2026 ve sonrası için 300 TL. `dated_per_unit_exemption` tutar ve tarihleri config’te taşır; motor bu mevzuat değerlerini hardcode etmez. Kural ay içinde değişmiyorsa payroll ayından otomatik seçilir. Nisan 2026 gibi geçiş aylarında çağıran sistem çalışılan günleri her biri tek kural diliminde kalan `segments` ile tahsis eder. Paket ayrıca nakit olmayan `meal_card_in_kind` kodunu açar ve işyerinde sağlanan yemek açıklamasını dışarıdan alınıp işyerinde servis edilen hizmeti de kapsayacak biçimde netleştirir.
 
+`tr-2026.07`, 4691 ve 5746 ücret teşviklerini kazanç matrah istisnası gibi modellemek yerine ayrı `wage_tax_incentives` katmanına alır. Çalışandan hesaplanan gelir vergisi kesintisi korunur; işverende kalan stopaj terkini ve vergi dairesine ödenecek bakiye ayrı döner. Dış süreçte doğrulanmış uygun brüt ücret, aylık brüt asgari ücretin 40 katıyla sınırlandırılır; 4691 için %100, 5746 için nitelik fact’ine göre %95/%90/%80 terkin uygulanır. Damga vergisi istisnası aynı sınır içinde fakat çalışan kesintisini etkileyen ayrı hesap aşamasıdır. Paket ayrıca `sgk_5746_15746` ile normal puan indirimi sonrasında yalnız doğrulanmış uygun PEK’e ait kalan işveren sigorta primi payının %50’sini karşılar.
+
 Teşvik uygunluğu tek bir genel boolean ile sınırlı kalmamalıdır. Config, dış süreçte doğrulanması gereken normalize fact’leri `required_claim_facts` olarak boolean veya sınırlı enum türünde ilan edebilir. Çağıran sistem yalnız bu sonuçları claim içinde göndermeli; motor eksik, yanlış tipli, beklenen koşulu sağlamayan veya config dışı fact’i reddetmelidir. Uygunluğu kanıtlayan ham belgeler, kişi bilgileri ve serbest metin açıklamalar hesap motoruna taşınmamalıdır.
 
 ### 3.5 Nakit/ayni kazanç ve günlük istisna modeli
@@ -162,7 +164,8 @@ Kaynak emir/karar numarası gibi kişisel veya hassas bilgiler mümkünse motoru
 8. Açıklamalı bordro satırları ve yuvarlama/audit bilgisi.
 9. Çağıranın uygunluğu doğruladığı işveren SGK MYÖ primi indirimleri ve 06111 desteği.
 10. İşyeri toplamıyla dışarıda uzlaştırılıp personele tahsis edilen 2026 asgari ücret desteği.
-11. İsteğe bağlı kesinti modülü: icra/nafaka/avans/özel kesintiler.
+11. 4691/5746 ücret stopaj terkini, damga vergisi istisnası ve 5746/15746 SGK desteği.
+12. İsteğe bağlı kesinti modülü: icra/nafaka/avans/özel kesintiler.
 
 4/b, 4/c/657, ev hizmetleri, denizcilik, basın, yabancı çalışan, emekli/SGDP ve toplu iş sözleşmesi profilleri ilk profilin içine gizlenmemeli; ayrı kural setleri olmalı.
 
@@ -171,7 +174,7 @@ Kaynak emir/karar numarası gibi kişisel veya hassas bilgiler mümkünse motoru
 ```json
 {
   "profile_id": "tr-private-4a",
-  "rule_set_version": "tr-2026.06",
+  "rule_set_version": "tr-2026.07",
   "period": "2026-07",
   "payment_date": "2026-07-31",
   "company": {
@@ -220,7 +223,7 @@ JSON sözleşmesinde `false`, boş string veya `"0.00"` hukuken ve hesap bakım�
 
 ```json
 {
-  "rule_set_version": "tr-2026.06",
+  "rule_set_version": "tr-2026.07",
   "rule_set_sha256": "<config artefakt SHA-256>",
   "gross_total": "33030.00",
   "earnings": [
@@ -361,8 +364,8 @@ Her config sürümü için golden test seti tutulmalı. Testlerde kişisel veri 
 - Asgari ücret vergi istisnasının tam ve kısmi ayda uygulanması.
 - SGK prime esas kazanç alt/üst sınırı.
 - Ücret, ikramiye, prim, yemek, nakit yol, servis ve limitli toplu taşıma kartı/bileti için ayni/nakdi ayrım ile günlük istisna sınırları (tamamlandı); özel sağlık ve BES ortak limit davranışı.
-- 4691/5746 uygun personel, 40 kat sınırı ve sınır üstü normal vergi.
-- 5746 Seri 10 gelir vergisi ile Seri 11 damga vergisinin birbirinden ayrı çalışması.
+- 4691/5746 uygun personel, 40 kat sınırı ve sınır üstü normal vergi (tamamlandı).
+- 5746 Seri 10 gelir vergisi ile Seri 11 damga vergisinin birbirinden ayrı çalışması (tamamlandı).
 - 2 puan/5 puan gibi dönem ve sektör katmanları.
 - Engelli, emekli/SGDP, eksik gün, işe giriş/çıkış, ücretsiz izin ve fazla mesai profilleri.
 - Birden fazla icra emri, nafaka emri ve kesinti önceliği.
@@ -391,14 +394,14 @@ Her kural testinde şunlar bulunmalı: kural kimliği, yürürlük dönemi, resm
 - Kümülatif durumun dışarıdan alınıp geri verilmesi.
 - Açıklamalı sonuç ve golden testler.
 
-### Faz 2 — Güncel teşvikler (devam ediyor)
+### Faz 2 — Güncel teşvikler (çekirdek kapsam tamamlandı)
 
-- 5510 m.81 indirim katmanları.
+- 5510 m.81 indirim katmanları (tamamlandı).
 - 5510 Geçici 112 / 2026 asgari ücret desteği (tamamlandı).
-- Güncel SGK teşvik kodu kataloğu.
-- 4447 Geçici m.10/6111 ve yalnızca güncel olarak doğrulanmış diğer kodlar.
-- 4691/5746, 7555 40 kat sınırı, GVK 331, 5746 Seri 10/11.
-- Uygunluk sonucu dış sistemden gelen teşvik kanıtları.
+- Seçilmiş güncel SGK teşvik kodu kataloğu: 2/5 puan, 06111 ve 5746/15746 (tamamlandı; yeni kodlar ayrı sürümle eklenir).
+- 4447 Geçici m.10/6111 ve yalnızca güncel olarak doğrulanmış diğer kodlar (06111 tamamlandı).
+- 4691/5746, 7555 40 kat sınırı, GVK 331, 5746 Seri 10/11 (tamamlandı).
+- Uygunluk sonucu dış sistemden gelen normalize teşvik kanıtları (tamamlandı).
 
 ### Faz 3 — Bordro istisnaları ve kesintiler (başladı)
 
@@ -436,7 +439,7 @@ Her kural testinde şunlar bulunmalı: kural kimliği, yürürlük dönemi, resm
 - [GİB — hayat/şahıs sigorta primleri rehberi](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Ffileadmin%2Fbeyannamerehberi%2F2026%2F2026_hayatsahis_sigortaprim.pdf)
 - [GİB — 2026 gelir vergisi tarifesi](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Fyardim-kaynaklar%2Fyararli-bilgiler%2Fgelir-vergisi-tarifeleri%2Fgelir-vergisi-tarifesi-2026.pdf)
 - [GİB — GVK Seri No: 331](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=DUYURU%2FUNIVERSAL%2F2025%2F331_serno_gelverteb_abn.pdf)
-- [GİB — 5746 Seri No: 10](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=DUYURU%2FUNIVERSAL%2F2025%2F10_serno_5746_teb_abn.pdf)
+- [GİB — 5746 Seri No: 10](https://gib.gov.tr/mevzuat/kanun/485/teblig/11822)
 - [GİB — 5746 Seri No: 11 duyurusu](https://www.gib.gov.tr/duyuru-arsivi/guncel/14248_5746_sayili_arastirma%2C_gelistirme_ve_tasarim_faaliyetlerinin_desteklenmesi_hakkinda_kanun_genel_tebligi_seri_no%3A_5nde__degisiklik_yapilmasina_dair_teblig_seri__no%3A_11_492025_tarihli_ve_33007_sayili_resmi_gazetede_yayimlandi)
 - [GİB — 5746 Seri No: 11 açıklama PDF’i](https://cdn.gib.gov.tr/api/gibportal-file/file/getFile?objectKey=DUYURU%2FUNIVERSAL%2F2025%2F5746Serno11Teb_abn.pdf)
 - [GİB — 4691 güncel mevzuat/uygulama sayfası](https://www.gib.gov.tr/mevzuat/kanun/476)
@@ -484,7 +487,7 @@ Açık konular:
 
 1. Özel sağlık ve BES için ortak SGK tavanı, gelir vergisi yıllık durum alanı ve net menfaat brütleştirmesinin veri sözleşmesi.
 2. Yeni config sürümleri için muhasebeci/hukuk onayı, yayınlama ve rollback süreci.
-3. Faz 2 içinde SGK teşvik kataloğu ile 4691/5746 vergi teşviklerinden hangisinin önce uygulanacağı.
+3. Çekirdek Faz 2 kataloğu dışında sıradaki SGK teşvik kodunun iş ihtiyacına göre seçilmesi.
 4. JSON hesap sonucundan sonra önceliklendirilecek ilk dış çıktı/adapter.
 
 Yeni profil veya teşvik, gerekli veri sözleşmesi ve uzman onayı tamamlanmadan varsayılan olarak etkinleştirilmemelidir.

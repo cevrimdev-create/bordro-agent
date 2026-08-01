@@ -16,9 +16,12 @@ import (
 )
 
 const (
-	IncentiveKindEmployerLongTermRateReduction    = "employer_long_term_rate_reduction"
-	IncentiveKindEmployerComponentRateReduction   = "employer_premium_component_rate_reduction"
-	IncentiveKindEmployerRemainingBalanceCoverage = "employer_premium_remaining_balance_coverage"
+	IncentiveKindEmployerLongTermRateReduction        = "employer_long_term_rate_reduction"
+	IncentiveKindEmployerComponentRateReduction       = "employer_premium_component_rate_reduction"
+	IncentiveKindEmployerRemainingBalanceCoverage     = "employer_premium_remaining_balance_coverage"
+	IncentiveKindEmployerRemainingBalanceRateCoverage = "employer_premium_remaining_balance_rate_coverage"
+
+	WageTaxIncentiveKindWithholdingRelief = "withholding_relief"
 
 	EmployerComponentLongTerm     = "employer_long_term"
 	EmployerComponentHealth       = "employer_health"
@@ -46,21 +49,22 @@ const (
 )
 
 type Config struct {
-	SchemaVersion     string                `json:"schema_version"`
-	ProfileID         string                `json:"profile_id"`
-	RuleSetVersion    string                `json:"rule_set_version"`
-	ValidFrom         string                `json:"valid_from"`
-	ValidTo           string                `json:"valid_to"`
-	Currency          string                `json:"currency"`
-	Rounding          RoundingConfig        `json:"rounding"`
-	Parameters        Parameters            `json:"parameters"`
-	RuleRefs          RuleRefs              `json:"rule_refs"`
-	EarningTypes      []EarningType         `json:"earning_types"`
-	Incentives        []IncentiveRule       `json:"incentives"`
-	EmployerSupports  []EmployerSupportRule `json:"employer_supports,omitempty"`
-	IncomeTaxBrackets []IncomeTaxBracket    `json:"income_tax_brackets"`
-	Sources           []Source              `json:"sources"`
-	ArtifactSHA256    string                `json:"-"`
+	SchemaVersion     string                 `json:"schema_version"`
+	ProfileID         string                 `json:"profile_id"`
+	RuleSetVersion    string                 `json:"rule_set_version"`
+	ValidFrom         string                 `json:"valid_from"`
+	ValidTo           string                 `json:"valid_to"`
+	Currency          string                 `json:"currency"`
+	Rounding          RoundingConfig         `json:"rounding"`
+	Parameters        Parameters             `json:"parameters"`
+	RuleRefs          RuleRefs               `json:"rule_refs"`
+	EarningTypes      []EarningType          `json:"earning_types"`
+	Incentives        []IncentiveRule        `json:"incentives"`
+	WageTaxIncentives []WageTaxIncentiveRule `json:"wage_tax_incentives,omitempty"`
+	EmployerSupports  []EmployerSupportRule  `json:"employer_supports,omitempty"`
+	IncomeTaxBrackets []IncomeTaxBracket     `json:"income_tax_brackets"`
+	Sources           []Source               `json:"sources"`
+	ArtifactSHA256    string                 `json:"-"`
 }
 
 type RoundingConfig struct {
@@ -249,7 +253,49 @@ func (r IncentiveRule) TargetComponents() []string {
 }
 
 func (r IncentiveRule) CoversRemainingBalance() bool {
-	return r.Kind == IncentiveKindEmployerRemainingBalanceCoverage
+	return r.Kind == IncentiveKindEmployerRemainingBalanceCoverage || r.Kind == IncentiveKindEmployerRemainingBalanceRateCoverage
+}
+
+func (r IncentiveRule) CoversRemainingBalanceByRate() bool {
+	return r.Kind == IncentiveKindEmployerRemainingBalanceRateCoverage
+}
+
+// WageTaxIncentiveRule models employer-side withholding relief and the related
+// wage stamp-tax exemption without treating either as an earning exemption.
+// A rule uses either a fixed income_tax_relief_rate (4691) or a rate selected
+// by a verified enum fact (5746 qualification band).
+type WageTaxIncentiveRule struct {
+	Code                              string                 `json:"code"`
+	Description                       string                 `json:"description"`
+	Kind                              string                 `json:"kind"`
+	IncomeTaxReliefRate               *money.Rate            `json:"income_tax_relief_rate,omitempty"`
+	IncomeTaxReliefRateFact           string                 `json:"income_tax_relief_rate_fact,omitempty"`
+	IncomeTaxReliefRates              map[string]money.Rate  `json:"income_tax_relief_rates,omitempty"`
+	StampTaxExemption                 bool                   `json:"stamp_tax_exemption"`
+	GrossLimitMinimumWageMultiplier   int64                  `json:"gross_limit_minimum_wage_multiplier"`
+	RequiresTechnologyDevelopmentZone *bool                  `json:"requires_technology_development_zone,omitempty"`
+	RequiresResearchDesignCenter      *bool                  `json:"requires_research_design_center,omitempty"`
+	ValidFrom                         string                 `json:"valid_from"`
+	ValidTo                           string                 `json:"valid_to"`
+	RequiredClaimFacts                []ClaimFactRequirement `json:"required_claim_facts,omitempty"`
+	MutuallyExclusiveGroup            string                 `json:"mutually_exclusive_group"`
+	RuleID                            string                 `json:"rule_id"`
+	SourceID                          string                 `json:"source_id"`
+	AdditionalSourceIDs               []string               `json:"additional_source_ids,omitempty"`
+}
+
+func (r WageTaxIncentiveRule) SourceIDs() []string {
+	result := make([]string, 0, 1+len(r.AdditionalSourceIDs))
+	result = append(result, r.SourceID)
+	return append(result, r.AdditionalSourceIDs...)
+}
+
+func (r WageTaxIncentiveRule) IncomeTaxRateForValue(value string) (money.Rate, bool) {
+	if r.IncomeTaxReliefRate != nil {
+		return *r.IncomeTaxReliefRate, true
+	}
+	rate, exists := r.IncomeTaxReliefRates[value]
+	return rate, exists
 }
 
 type IncomeTaxBracket struct {
@@ -474,6 +520,13 @@ func (c Config) Validate() error {
 			if incentive.Rate != nil {
 				problems = append(problems, prefix+".rate must be omitted for remaining balance coverage rules")
 			}
+		case IncentiveKindEmployerRemainingBalanceRateCoverage:
+			if len(incentive.AppliesTo) == 0 {
+				problems = append(problems, prefix+".applies_to must contain at least one employer premium component")
+			}
+			if incentive.Rate == nil || *incentive.Rate <= 0 || *incentive.Rate > 1_000_000 {
+				problems = append(problems, prefix+".rate must be between 0 and 1 for remaining balance rate coverage rules")
+			}
 		default:
 			problems = append(problems, prefix+".kind is not supported")
 		}
@@ -524,6 +577,105 @@ func (c Config) Validate() error {
 				problems = append(problems, prefix+".additional_source_ids contains duplicate source_id "+sourceID)
 			}
 			seenIncentiveSources[sourceID] = struct{}{}
+			if _, exists := sourceIDs[sourceID]; !exists {
+				problems = append(problems, prefix+".additional_source_ids references unknown source_id "+sourceID)
+			}
+		}
+	}
+
+	wageTaxCodes := make(map[string]struct{}, len(c.WageTaxIncentives))
+	for index, incentive := range c.WageTaxIncentives {
+		prefix := fmt.Sprintf("wage_tax_incentives[%d]", index)
+		if incentive.Code == "" {
+			problems = append(problems, prefix+".code is required")
+		} else if _, duplicate := wageTaxCodes[incentive.Code]; duplicate {
+			problems = append(problems, "duplicate wage tax incentive code "+incentive.Code)
+		}
+		wageTaxCodes[incentive.Code] = struct{}{}
+		if incentive.Description == "" {
+			problems = append(problems, prefix+".description is required")
+		}
+		if incentive.Kind != WageTaxIncentiveKindWithholdingRelief {
+			problems = append(problems, prefix+".kind is not supported")
+		}
+		fixedRate := incentive.IncomeTaxReliefRate != nil
+		factRates := incentive.IncomeTaxReliefRateFact != "" || len(incentive.IncomeTaxReliefRates) > 0
+		if fixedRate == factRates {
+			problems = append(problems, prefix+" must define exactly one fixed or fact-selected income tax relief rate")
+		}
+		if fixedRate && (*incentive.IncomeTaxReliefRate <= 0 || *incentive.IncomeTaxReliefRate > 1_000_000) {
+			problems = append(problems, prefix+".income_tax_relief_rate must be between 0 and 1")
+		}
+		if factRates {
+			if !validClaimFactCode(incentive.IncomeTaxReliefRateFact) {
+				problems = append(problems, prefix+".income_tax_relief_rate_fact must use lower_snake_case")
+			}
+			if len(incentive.IncomeTaxReliefRates) == 0 {
+				problems = append(problems, prefix+".income_tax_relief_rates must contain at least one rate")
+			}
+			var rateRequirement *ClaimFactRequirement
+			for requirementIndex := range incentive.RequiredClaimFacts {
+				if incentive.RequiredClaimFacts[requirementIndex].Code == incentive.IncomeTaxReliefRateFact {
+					rateRequirement = &incentive.RequiredClaimFacts[requirementIndex]
+					break
+				}
+			}
+			if rateRequirement == nil || rateRequirement.Type != ClaimFactTypeEnum {
+				problems = append(problems, prefix+".income_tax_relief_rate_fact must reference a required enum fact")
+			} else {
+				allowedRateValues := make(map[string]struct{}, len(rateRequirement.AllowedValues))
+				for _, value := range rateRequirement.AllowedValues {
+					allowedRateValues[value] = struct{}{}
+					if _, exists := incentive.IncomeTaxReliefRates[value]; !exists {
+						problems = append(problems, prefix+".income_tax_relief_rates is missing enum value "+value)
+					}
+				}
+				for value := range incentive.IncomeTaxReliefRates {
+					if _, exists := allowedRateValues[value]; !exists {
+						problems = append(problems, prefix+".income_tax_relief_rates contains unknown enum value "+value)
+					}
+				}
+			}
+			for value, rate := range incentive.IncomeTaxReliefRates {
+				if strings.TrimSpace(value) == "" || rate <= 0 || rate > 1_000_000 {
+					problems = append(problems, prefix+".income_tax_relief_rates contains an invalid value")
+				}
+			}
+		}
+		if incentive.GrossLimitMinimumWageMultiplier <= 0 {
+			problems = append(problems, prefix+".gross_limit_minimum_wage_multiplier must be positive")
+		} else if _, err := c.Parameters.MonthlyGrossMinimumWage.MulIntChecked(incentive.GrossLimitMinimumWageMultiplier); err != nil {
+			problems = append(problems, prefix+".gross_limit_minimum_wage_multiplier produces an out-of-range amount")
+		}
+		problems = append(problems, validateClaimFactRequirements(prefix, incentive.RequiredClaimFacts)...)
+		validFrom, validFromErr := parseDate(incentive.ValidFrom)
+		validTo, validToErr := parseDate(incentive.ValidTo)
+		if validFromErr != nil {
+			problems = append(problems, prefix+".valid_from must be YYYY-MM-DD")
+		}
+		if validToErr != nil {
+			problems = append(problems, prefix+".valid_to must be YYYY-MM-DD")
+		}
+		if validFromErr == nil && validToErr == nil && validFrom.After(validTo) {
+			problems = append(problems, prefix+".valid_from cannot be after valid_to")
+		}
+		if incentive.MutuallyExclusiveGroup == "" {
+			problems = append(problems, prefix+".mutually_exclusive_group is required")
+		}
+		if incentive.RuleID == "" {
+			problems = append(problems, prefix+".rule_id is required")
+		}
+		if incentive.SourceID == "" {
+			problems = append(problems, prefix+".source_id is required")
+		} else if _, exists := sourceIDs[incentive.SourceID]; !exists {
+			problems = append(problems, prefix+".source_id references unknown source_id "+incentive.SourceID)
+		}
+		seenSources := map[string]struct{}{incentive.SourceID: {}}
+		for _, sourceID := range incentive.AdditionalSourceIDs {
+			if _, duplicate := seenSources[sourceID]; duplicate {
+				problems = append(problems, prefix+".additional_source_ids contains duplicate source_id "+sourceID)
+			}
+			seenSources[sourceID] = struct{}{}
 			if _, exists := sourceIDs[sourceID]; !exists {
 				problems = append(problems, prefix+".additional_source_ids references unknown source_id "+sourceID)
 			}
@@ -775,6 +927,15 @@ func (c Config) Incentive(code string) (IncentiveRule, bool) {
 		}
 	}
 	return IncentiveRule{}, false
+}
+
+func (c Config) WageTaxIncentive(code string) (WageTaxIncentiveRule, bool) {
+	for _, incentive := range c.WageTaxIncentives {
+		if incentive.Code == code {
+			return incentive, true
+		}
+	}
+	return WageTaxIncentiveRule{}, false
 }
 
 func (c Config) EmployerSupport(code string) (EmployerSupportRule, bool) {

@@ -108,6 +108,26 @@ Bu sıra [SGK 2011/45 Genelgesi](https://destekal.sgk.gov.tr/dokumanlar/2011-45.
 
 Nisan vakası iki tarih segmentiyle hesaplanır ve segment matrahlarının toplamı satır sonucuyla tam eşleşir. Aynı tarihli SGK limiti `meal_card_in_kind` için de test edilir; kart değeri işveren maliyetine girerken `gross_total` içindeki nakit brütü artırmaz. Dayanak [7577 sayılı Kanun m.10](https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/b462ed83-523b-4301-a0ba-e50b92580ea7.htm) ve 17 Nisan 2026’dan itibaren nakit/kart/kupon uygulamasını açıklayan [SGK 2026/12 Genelgesidir](https://www.lexpera.com.tr/resmi-gazete/metin/yemek-bedeli-konulu-07-05-2026-tarihli-ve-2026-12-sayili-genelge).
 
+## 4691/5746 araştırma personeli benchmarkı
+
+`tr-2026.07` için GİB 331 ve 5746 Seri No:10 örneklerindeki hesap sırası 2026 parametrelerine taşınır. Aylık brüt asgari ücretin 40 katı `33.030 × 40 = 1.321.200 TL`’dir. 1.600.000 TL brüt ücretli, önceki kümülatif matrahı sıfır ve %95 nitelik grubundaki 5746 personeli için:
+
+| Kalem | Tutar |
+|---|---:|
+| Vergiye tabi ücret matrahı | 1.555.409,50 |
+| İstisna öncesi gelir vergisi | 386.893,33 |
+| Asgari ücret gelir vergisi istisnası | 4.211,33 |
+| Çalışandan kesilen gelir vergisi | 382.682,00 |
+| 40 kat sınıra isabet eden vergi | 319.224,00 |
+| Asgari ücret istisnası sonrası teşvik tabanı | 315.012,67 |
+| İşveren stopaj terkini (%95) | 299.262,04 |
+| Vergi dairesine ödenecek gelir vergisi | 83.419,96 |
+| 40 kat üstünde kalan damga vergisi | 2.116,09 |
+
+Çalışan gelir vergisi kesintisi ile işveren terkini birbirine karıştırılmaz. [GİB 311 Seri No.lu Tebliğ](https://www.gib.gov.tr/mevzuat/kanun/433/teblig/6679) terkin edilen tutarın işverene kaldığını, [GİB 331 Seri No.lu Tebliğ](https://gib.gov.tr/mevzuat/kanun/433/teblig/11821) ve [5746 Seri No:10 Tebliği](https://gib.gov.tr/mevzuat/kanun/485/teblig/11822) 40 kat hesabını, [5746 Seri No:11](https://www.gib.gov.tr/duyuru-arsivi/guncel/14248_5746_sayili_arastirma%2C_gelistirme_ve_tasarim_faaliyetlerinin_desteklenmesi_hakkinda_kanun_genel_tebligi_seri_no%3A_5nde__degisiklik_yapilmasina_dair_teblig_seri__no%3A_11_492025_tarihli_ve_33007_sayili_resmi_gazetede_yayimlandi) ise ücret damga vergisi istisnasındaki aynı sınırı doğrular.
+
+Aynı testte 297.270 TL uygun PEK için önce 5.945,40 TL iki puan indirimi, sonra kalan MYÖ/GSS/KVSK işveren payının yarısı olan 29.355,42 TL 5746/15746 desteği uygulanır. 50.000 TL kısmi uygun PEK senaryosunda ikinci destek yalnız 4.937,50 TL olur; motor teşviki tüm SGK matrahına yaymaz.
+
 ## 50.000 TL için 12 aylık kümülatif seri
 
 Bu seri, yalnızca tek aylık net ücreti değil, kümülatif gelir vergisi ve asgari ücret istisnasının yıl içinde nasıl değiştiğini kontrol eder. Temmuzda asgari ücret istisnasının 4.537,75 TL’ye, ağustostan itibaren 5.615,10 TL’ye çıkması ayrı bir asgari ücret istisnası kümülatif matrahı tutulmasının kritik olduğunu gösterir.

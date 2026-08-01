@@ -10,17 +10,18 @@ import (
 )
 
 type CalculationInput struct {
-	ProfileID        string                 `json:"profile_id"`
-	RuleSetVersion   string                 `json:"rule_set_version"`
-	Period           string                 `json:"period"`
-	PaymentDate      string                 `json:"payment_date"`
-	Company          CompanyFacts           `json:"company"`
-	Employee         EmployeeFacts          `json:"employee"`
-	Earnings         []Earning              `json:"earnings"`
-	Incentives       []IncentiveClaim       `json:"incentives"`
-	EmployerSupports []EmployerSupportClaim `json:"employer_supports"`
-	PriorState       PriorState             `json:"prior_state"`
-	jsonPresence     *calculationInputJSONPresence
+	ProfileID         string                  `json:"profile_id"`
+	RuleSetVersion    string                  `json:"rule_set_version"`
+	Period            string                  `json:"period"`
+	PaymentDate       string                  `json:"payment_date"`
+	Company           CompanyFacts            `json:"company"`
+	Employee          EmployeeFacts           `json:"employee"`
+	Earnings          []Earning               `json:"earnings"`
+	Incentives        []IncentiveClaim        `json:"incentives"`
+	WageTaxIncentives []WageTaxIncentiveClaim `json:"wage_tax_incentives"`
+	EmployerSupports  []EmployerSupportClaim  `json:"employer_supports"`
+	PriorState        PriorState              `json:"prior_state"`
+	jsonPresence      *calculationInputJSONPresence
 }
 
 // BatchCalculationInput groups a complete workplace-period calculation set.
@@ -160,6 +161,18 @@ type EarningSegment struct {
 type IncentiveClaim struct {
 	Code                 string                    `json:"code"`
 	EligibilityConfirmed bool                      `json:"eligibility_confirmed"`
+	EligiblePremiumBase  money.Money               `json:"eligible_premium_base,omitempty"`
+	Facts                map[string]ClaimFactValue `json:"facts,omitempty"`
+}
+
+// WageTaxIncentiveClaim carries the exact gross wage amount that an external
+// compliance process has allocated to an eligible 4691/5746 activity. The
+// engine applies the configured statutory cap and tax formula; it does not
+// infer eligible work from time sheets or project documents.
+type WageTaxIncentiveClaim struct {
+	Code                 string                    `json:"code"`
+	EligibilityConfirmed bool                      `json:"eligibility_confirmed"`
+	EligibleGrossAmount  money.Money               `json:"eligible_gross_amount"`
 	Facts                map[string]ClaimFactValue `json:"facts,omitempty"`
 }
 
@@ -246,24 +259,25 @@ type PriorState struct {
 }
 
 type CalculationResult struct {
-	ProfileID          string                    `json:"profile_id"`
-	RuleSetVersion     string                    `json:"rule_set_version"`
-	RuleSetSHA256      string                    `json:"rule_set_sha256"`
-	Period             string                    `json:"period"`
-	EmployeeID         string                    `json:"employee_id"`
-	GrossTotal         money.Money               `json:"gross_total"`
-	Earnings           []EarningLineItem         `json:"earnings"`
-	Bases              Bases                     `json:"bases"`
-	EmployeeDeductions []LineItem                `json:"employee_deductions"`
-	EmployerCosts      []LineItem                `json:"employer_costs"`
-	EmployerIncentives []LineItem                `json:"employer_incentives"`
-	EmployerSupports   []EmployerSupportLineItem `json:"employer_supports"`
-	Taxes              []LineItem                `json:"taxes"`
-	NetPay             money.Money               `json:"net_pay"`
-	NextState          PriorState                `json:"next_state"`
-	Explanations       []string                  `json:"explanations"`
-	Warnings           []Warning                 `json:"warnings"`
-	RuleTrace          []RuleTrace               `json:"rule_trace"`
+	ProfileID             string                     `json:"profile_id"`
+	RuleSetVersion        string                     `json:"rule_set_version"`
+	RuleSetSHA256         string                     `json:"rule_set_sha256"`
+	Period                string                     `json:"period"`
+	EmployeeID            string                     `json:"employee_id"`
+	GrossTotal            money.Money                `json:"gross_total"`
+	Earnings              []EarningLineItem          `json:"earnings"`
+	Bases                 Bases                      `json:"bases"`
+	EmployeeDeductions    []LineItem                 `json:"employee_deductions"`
+	EmployerCosts         []LineItem                 `json:"employer_costs"`
+	EmployerIncentives    []LineItem                 `json:"employer_incentives"`
+	EmployerTaxIncentives []WageTaxIncentiveLineItem `json:"employer_tax_incentives"`
+	EmployerSupports      []EmployerSupportLineItem  `json:"employer_supports"`
+	Taxes                 []LineItem                 `json:"taxes"`
+	NetPay                money.Money                `json:"net_pay"`
+	NextState             PriorState                 `json:"next_state"`
+	Explanations          []string                   `json:"explanations"`
+	Warnings              []Warning                  `json:"warnings"`
+	RuleTrace             []RuleTrace                `json:"rule_trace"`
 }
 
 type EarningLineItem struct {
@@ -313,13 +327,14 @@ type BatchCalculationResult struct {
 }
 
 type BatchCalculationTotals struct {
-	GrossTotal              money.Money `json:"gross_total"`
-	EmployeeDeductionsTotal money.Money `json:"employee_deductions_total"`
-	TaxesTotal              money.Money `json:"taxes_total"`
-	NetPayTotal             money.Money `json:"net_pay_total"`
-	EmployerCostTotal       money.Money `json:"employer_cost_total"`
-	EmployerIncentivesTotal money.Money `json:"employer_incentives_total"`
-	EmployerSupportsTotal   money.Money `json:"employer_supports_total"`
+	GrossTotal                 money.Money `json:"gross_total"`
+	EmployeeDeductionsTotal    money.Money `json:"employee_deductions_total"`
+	TaxesTotal                 money.Money `json:"taxes_total"`
+	NetPayTotal                money.Money `json:"net_pay_total"`
+	EmployerCostTotal          money.Money `json:"employer_cost_total"`
+	EmployerIncentivesTotal    money.Money `json:"employer_incentives_total"`
+	EmployerTaxIncentivesTotal money.Money `json:"employer_tax_incentives_total"`
+	EmployerSupportsTotal      money.Money `json:"employer_supports_total"`
 }
 
 type EmployerSupportReconciliationResult struct {
@@ -343,6 +358,22 @@ type EmployerSupportLineItem struct {
 	SourceID                     string      `json:"source_id"`
 }
 
+// WageTaxIncentiveLineItem separates the employer's income-tax withholding
+// remission from the stamp-tax exemption that increases employee net pay.
+type WageTaxIncentiveLineItem struct {
+	Code                       string      `json:"code"`
+	Description                string      `json:"description"`
+	EligibleGrossAmount        money.Money `json:"eligible_gross_amount"`
+	CappedEligibleGrossAmount  money.Money `json:"capped_eligible_gross_amount"`
+	GrossLimit                 money.Money `json:"gross_limit"`
+	IncomeTaxReliefRate        money.Rate  `json:"income_tax_relief_rate"`
+	IncomeTaxWithholdingRelief money.Money `json:"income_tax_withholding_relief"`
+	StampTaxExemptBase         money.Money `json:"stamp_tax_exempt_base"`
+	StampTaxRelief             money.Money `json:"stamp_tax_relief"`
+	RuleID                     string      `json:"rule_id"`
+	SourceIDs                  []string    `json:"source_ids"`
+}
+
 type Bases struct {
 	SGKRaw                      money.Money `json:"sgk_raw"`
 	SGK                         money.Money `json:"sgk"`
@@ -352,8 +383,11 @@ type Bases struct {
 	IncomeTaxBase               money.Money `json:"income_tax_base"`
 	IncomeTaxBeforeExemption    money.Money `json:"income_tax_before_exemption"`
 	IncomeTaxExemption          money.Money `json:"income_tax_exemption"`
+	IncomeTaxWithholdingRelief  money.Money `json:"income_tax_withholding_relief"`
+	IncomeTaxPayable            money.Money `json:"income_tax_payable"`
 	StampTaxGross               money.Money `json:"stamp_tax_gross"`
 	StampTaxExempt              money.Money `json:"stamp_tax_exempt"`
+	StampTaxIncentiveExempt     money.Money `json:"stamp_tax_incentive_exempt"`
 	StampTaxBase                money.Money `json:"stamp_tax_base"`
 	StampTax                    money.Money `json:"stamp_tax"`
 }

@@ -19,25 +19,26 @@ Stateless, config-driven Türkiye bordro hesaplama servisi.
 - prime esas kazanç alt/üst sınırları;
 - dışarıdan alınan kümülatif gelir vergisi ve asgari ücret istisnası durumu (`prior_state`);
 - çağıranın uygunluğunu doğruladığı 2026 işveren SGK 2/5 puan indirimleri ve 4447 Geçici 10 kapsamındaki 06111 desteği;
+- 4691 teknokent ve 5746/TÜBİTAK Ar-Ge ücretlerinde 40 asgari ücret sınırı, gelir vergisi stopaj terkini, damga vergisi istisnası ve 5746/15746 SGK işveren payı desteği;
 - çağıranın işyeri toplamıyla uzlaştırıp personele tahsis ettiği uygun prim günleri üzerinden 2026 asgari ücret desteği;
 - config kaynaklı nakit/ayni kazanç ayrımı, çalışılan gün veya saat miktarı, tarih dilimli günlük limitler ve kazanç satırı bazında SGK/GV/damga matrah istisnaları;
 - temel ücret, brüt prim/ikramiye, brüt fazla çalışma, nakit/işyerinde/kartla yemek ve nakit/ayni ulaşım kodları;
 - açıklamalı sonuç, uyarılar ve kural izi.
 
-06111 dışındaki istihdam teşvikleri, icra/nafaka, emekli/SGDP, çoklu işveren, geriye dönük ödeme, PDF ve MUPHB çıktısı bu sürümde uygulanmaz. Desteklenen işveren indirim/destekleri ve muhasebeci config kullanım kuralları [`config/README.md`](config/README.md) içindedir.
+06111 ve 5746/15746 dışındaki istihdam teşvikleri, icra/nafaka, emekli/SGDP, çoklu işveren, geriye dönük ödeme, PDF ve MUPHB çıktısı bu sürümde uygulanmaz. Desteklenen işveren indirim/destekleri ve muhasebeci config kullanım kuralları [`config/README.md`](config/README.md) içindedir.
 
 ## Çalıştırma
 
 Önce config’i doğrula:
 
 ```bash
-go run ./cmd/bordro-api -config config/tr-2026.06.json -validate-config
+go run ./cmd/bordro-api -config config/tr-2026.07.json -validate-config
 ```
 
 API’yi başlat:
 
 ```bash
-go run ./cmd/bordro-api -config config/tr-2026.06.json -addr :8080
+go run ./cmd/bordro-api -config config/tr-2026.07.json -addr :8080
 ```
 
 Servis `POST /v1/calculate`, `POST /v1/calculate-batch`, `GET /v1/capabilities` ve `GET /healthz` endpoint’lerini açar.
@@ -50,7 +51,7 @@ Makine-okunabilir HTTP sözleşmesi [`api/openapi.json`](api/openapi.json) için
 curl -sS http://localhost:8080/v1/capabilities
 ```
 
-Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Her kazanç için miktar birimi, varsa kabul edilen azami birim tutar, nakit ödenip ödenmediği, işveren maliyetine girip girmediği, SGK/GV/damga matrah davranışları, tarihli istisna `periods` dizileri ve gerekli doğrulanmış `required_claim_facts` ilan edilir. Teşviklerde hedef işveren prim bileşenleri `applies_to`, gerekli doğrulanmış uygunluk girdileri `required_claim_facts`, kural/kaynak kimlikleri ise `rule_id` ve `source_ids` içinde gösterilir. Sabit puan indirimlerinde `rate` bulunur; kalan bakiye desteğinde oran alanı dönmez. İşyeri bazlı krediler `employer_supports` altında birim ve `unit_amount` bilgisiyle ilan edilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
+Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Her kazanç için miktar birimi, varsa kabul edilen azami birim tutar, nakit ödenip ödenmediği, işveren maliyetine girip girmediği, SGK/GV/damga matrah davranışları, tarihli istisna `periods` dizileri ve gerekli doğrulanmış `required_claim_facts` ilan edilir. SGK teşviklerinde hedef işveren prim bileşenleri `applies_to`; 4691/5746 ücret rejimlerinde 40 kat çarpanı, sabit veya nitelik fact’ine bağlı terkin oranları ve gerekli uygunluk girdileri `wage_tax_incentives` altında gösterilir. İşyeri bazlı krediler `employer_supports` altında birim ve `unit_amount` bilgisiyle ilan edilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
 
 ## Render deploy
 
@@ -67,7 +68,7 @@ curl -sS http://localhost:8080/v1/calculate \
   -H 'Content-Type: application/json' \
   -d '{
     "profile_id": "tr-private-4a",
-    "rule_set_version": "tr-2026.06",
+    "rule_set_version": "tr-2026.07",
     "period": "2026-07",
     "payment_date": "2026-07-31",
     "company": {
@@ -99,7 +100,7 @@ curl -sS http://localhost:8080/v1/calculate \
 
 `earnings` içinde vergi veya SGK bayrağı gönderilmez. Bu sınıflandırmayı muhasebecinin yönettiği config içindeki `earning_types` belirler. Kullanıcı yalnızca kod, birim tutar ve miktarı gönderir; motor `amount × quantity` hesaplar. Miktarın `payment`, `worked_day` veya `hour` olduğu `/v1/capabilities` yanıtındaki `quantity_unit` alanından keşfedilir. `worked_day` miktarı `employee.days` değerini aşamaz.
 
-Aktif `tr-2026.06` paketi `base_salary`, `gross_bonus`, `overtime_pay`, `meal_allowance_cash`, `meal_benefit_in_kind`, `meal_card_in_kind`, `transport_allowance_cash`, `transport_service_in_kind` ve `transport_card_in_kind` kodlarını destekler. `overtime_pay` için `amount`, çağıran sistemin 4857 kapsamındaki çalışma türünü ve zam oranını dikkate alarak önceden hesapladığı saatlik brüt fazla çalışma tutarıdır; motor puantajdan ücret türetmez.
+Aktif `tr-2026.07` paketi `base_salary`, `gross_bonus`, `overtime_pay`, `meal_allowance_cash`, `meal_benefit_in_kind`, `meal_card_in_kind`, `transport_allowance_cash`, `transport_service_in_kind` ve `transport_card_in_kind` kodlarını destekler. `overtime_pay` için `amount`, çağıran sistemin 4857 kapsamındaki çalışma türünü ve zam oranını dikkate alarak önceden hesapladığı saatlik brüt fazla çalışma tutarıdır; motor puantajdan ücret türetmez.
 
 Nakit yemek ve yemek kartı yardımında SGK istisnası 1 Ocak–16 Nisan 2026 çalışılan günleri için 158 TL, 17 Nisan 2026 ve sonrası için 300 TL’dir. Gelir ve damga vergisi istisnası günlük 300 TL’dir; aşan kısımlar ilgili matraha girer. İşyerinde veya müştemilatında işverenin kendi imkânıyla ya da dışarıdan hizmet alarak sağladığı yemek, `workplace_or_annex_meal_service_provided=true` doğrulandığında SGK matrahından tamamen hariçtir. İşveren servisinin tutarı da net ödemeyi ve vergi/prim matrahlarını artırmaz, fakat işveren maliyetine eklenir. Nakit yol yardımı mevcut pakette tüm matrahlara dahildir. Sonuçtaki `gross_total` yalnız nakit ödenecek kazançların toplamıdır; her satırın nakit tutarı, işveren maliyeti, matraha giren ve istisna edilen bölümleri `earnings` kırılımında ayrı gösterilir. Satırdaki SGK matrahı dönem alt/üst sınırından, gelir/damga tutarları ise dönem düzeyindeki çalışan primi ve asgari ücret istisnalarından önceki sınıflandırma tutarlarıdır; nihai değerler `bases` altında yer alır.
 
@@ -157,6 +158,32 @@ JSON çağrılarında hukuki veya hesap durumunu belirleyen sıfır değerli ala
 
 Teşvik uygulanırsa sonuçta her fayda ayrı bir `employer_incentives` kalemi olur; indirim sonrası gerçek primler `employer_costs` kırılımında görünür. `sgk_06111` seçilecekse config’in capabilities yanıtında ilan ettiği on bir doğrulanmış fact de claim içinde gönderilmelidir. Motor uygunluğu araştırmaz ve ham belge saklamaz. Claim gönderilmezse işveren teşviki uygulanmaz ve sonuç uyarı döndürür.
 
+4691/5746 ücret rejimi, SGK teşvik claim’inden ayrı `wage_tax_incentives` dizisiyle istenir. Bir çalışan-dönem hesabında yalnız bir ücret rejimi seçilebilir. `eligible_gross_amount`, çağıranın zaman kaydı ve proje/bölge belgelerinden doğruladığı brüt ücrettir; motor bunu 2026 brüt asgari ücretinin 40 katıyla sınırlar:
+
+```json
+"wage_tax_incentives": [
+  {
+    "code": "rd_5746",
+    "eligibility_confirmed": true,
+    "eligible_gross_amount": "100000.00",
+    "facts": {
+      "eligibility_basis": "tubitak_supported_project",
+      "personnel_type": "research",
+      "qualification_band": "doctoral_or_supported_masters",
+      "project_or_center_approval_active": true,
+      "eligible_work_allocation_verified": true,
+      "support_personnel_limit_satisfied": true,
+      "public_employee_excluded": true,
+      "no_double_benefit": true
+    }
+  }
+]
+```
+
+5746 gelir vergisi oranı `qualification_band` fact’ine göre %95, %90 veya %80’dir; `technopark_4691` rejiminde oran %100’dür ve `company.technology_development_zone=true` gerekir. Gelir vergisi çalışandan normal şekilde kesilir; işverenin vergi dairesine yatırmayacağı terkin `bases.income_tax_withholding_relief` ve `employer_tax_incentives` altında, kalan ödeme `bases.income_tax_payable` altında ayrı gösterilir. Damga vergisi istisnası ise çalışan kesintisini ve net ücreti doğrudan etkiler.
+
+5746/15746 SGK desteği ayrıca `incentives` içinde `sgk_5746_15746` koduyla ve dış süreçte doğrulanmış `eligible_premium_base` ile gönderilir. Motor önce normal 2/5 puan indirimini, sonra yalnız bu uygun PEK’e ait kalan MYÖ, GSS ve KVSK işveren payının %50’sini uygular. Uygun PEK hesaplanan SGK matrahını aşamaz; 06111 ile aynı prim bileşenlerinde birlikte kullanılamaz.
+
 2026 asgari ücret desteği işyeri düzeyinde belirlenen toplam uygun prim gününden bu personel hesabına tahsis edilen günlerle istenir:
 
 ```json
@@ -202,7 +229,7 @@ Motor `allocated_eligible_premium_days × 42,33 TL` hesaplar, desteği `employer
 }
 ```
 
-Yukarıdaki `45`, işyeri uygunluk sürecinin dışarıda belirlediği kesin toplamdır. Batch içindeki çalışan claim’lerinde tahsis edilen günlerin toplamı da tam `45` olmalıdır. Motor eşleşmeyi doğrular ve yanıtta `unit_amount`, toplam `amount`, kural/kaynak kimliği ve `reconciled: true` içeren `employer_support_reconciliations` kırılımını döndürür. Yanıtın `totals` alanı ayrıca işyeri düzeyinde nakit brüt, çalışan kesintisi, vergi, net, nihai işveren maliyeti, teşvik ve destek toplamlarını verir; `employer_cost_total` teşvik ve destekler düşüldükten sonraki maliyettir.
+Yukarıdaki `45`, işyeri uygunluk sürecinin dışarıda belirlediği kesin toplamdır. Batch içindeki çalışan claim’lerinde tahsis edilen günlerin toplamı da tam `45` olmalıdır. Motor eşleşmeyi doğrular ve yanıtta `unit_amount`, toplam `amount`, kural/kaynak kimliği ve `reconciled: true` içeren `employer_support_reconciliations` kırılımını döndürür. Yanıtın `totals` alanı ayrıca işyeri düzeyinde nakit brüt, çalışan kesintisi, vergi, net, nihai işveren maliyeti, SGK teşviki, işveren stopaj terkini ve destek toplamlarını verir; `employer_cost_total` bunlar düşüldükten sonraki maliyettir.
 
 Mutabakat eksikse, onaylanmamışsa veya toplamlar farklıysa endpoint `422 validation_error` döndürür; kısmi çalışan sonuçları dönmez. Destek kullanılmayan batch istekleri `employer_support_reconciliations: []` gönderebilir. Servis batch’i veya sonuçlarını saklamaz.
 
