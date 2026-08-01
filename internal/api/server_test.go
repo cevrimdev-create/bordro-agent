@@ -220,6 +220,34 @@ func TestCapabilitiesDescribesResearchIncentives(t *testing.T) {
 	}
 }
 
+func TestCapabilitiesDescribesIncomeTaxDeductions(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.08.json"))
+	if err != nil {
+		t.Fatalf("load income-tax deduction config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var response capabilitiesResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response.IncomeTaxDeductionLimits == nil || response.IncomeTaxDeductionLimits.MonthlyGrossWageRate != "0.15" || response.IncomeTaxDeductionLimits.AnnualMinimumWageMultiplier != 12 {
+		t.Fatalf("unexpected deduction limits: %#v", response.IncomeTaxDeductionLimits)
+	}
+	if len(response.IncomeTaxDeductions) != 3 {
+		t.Fatalf("unexpected deduction capabilities: %#v", response.IncomeTaxDeductions)
+	}
+	if response.IncomeTaxDeductions[1].Code != "employee_life_insurance_savings" || response.IncomeTaxDeductions[1].EligibleRate != "0.5" {
+		t.Fatalf("unexpected life-insurance capability: %#v", response.IncomeTaxDeductions[1])
+	}
+}
+
 func TestCapabilitiesDescribesSchema2EarningTreatments(t *testing.T) {
 	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.04.json"))
 	if err != nil {
@@ -524,6 +552,39 @@ func TestCalculateEndpointRejectsOmittedExplicitFacts(t *testing.T) {
 		if !strings.Contains(recorder.Body.String(), `"field":"`+field+`"`) {
 			t.Errorf("response does not contain missing field %s: %s", field, recorder.Body.String())
 		}
+	}
+}
+
+func TestCalculateEndpointRequiresInsuranceAnnualStateForRuleSet08(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.08.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	body := []byte(`{
+		"profile_id":"tr-private-4a",
+		"rule_set_version":"tr-2026.08",
+		"period":"2026-09",
+		"payment_date":"2026-09-30",
+		"company":{"sector":"other","manufacturing":false},
+		"employee":{"opaque_id":"employee-insurance-state","insurance_profile":"4a","days":30,"hours":225,"retired_or_sgdp":false},
+		"earnings":[{"code":"base_salary","amount":"100000.00","quantity":1}],
+		"income_tax_deductions":[],
+		"prior_state":{
+			"year":2026,
+			"as_of_period":"",
+			"cumulative_income_tax_base_before_period":"0.00",
+			"cumulative_minimum_wage_tax_base_before_period":"0.00"
+		}
+	}`)
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/calculate", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusUnprocessableEntity || !strings.Contains(recorder.Body.String(), `"field":"prior_state.cumulative_insurance_pension_deduction_before_period"`) {
+		t.Fatalf("unexpected response: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }
 

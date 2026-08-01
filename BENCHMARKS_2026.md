@@ -23,6 +23,7 @@ Bu dosya ve [`internal/engine/testdata/benchmarks_2026.json`](internal/engine/te
 | [SGK – 2026 işveren prim oranları](https://www.sgk.gov.tr/Content/Post/c7812ea8-5087-413f-aeb5-d3c1d153e11a/Isveren-Prim-Oranlari-2026-01-13-04-52-38) | Çalışan SGK %14, çalışan işsizlik %1; işveren toplamı teşviksiz %23,75 |
 | [TBMM – 7573 sayılı Kanun](https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/bdf52380-b42e-40d5-b616-97b8bdbeaccd.htm) | 5510 Geçici 112; 2026 asgari ücret desteği günlük 42,33 TL ve uygun gün formülü |
 | [GİB – 2026 ücret gelir vergisi tarifesi](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Fyardim-kaynaklar%2Fyararli-bilgiler%2Fgelir-vergisi-tarifeleri%2Fgelir-vergisi-tarifesi-2026.pdf) | Ücret tarifesi eşikleri ve %15/%20/%27/%35/%40 oranları |
+| [GİB – 2026 hayat ve şahıs sigortası primleri rehberi](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Ffileadmin%2Fbeyannamerehberi%2F2026%2F2026_hayatsahis_sigortaprim.pdf) | Birikim primli hayat sigortasında %50, diğer uygun şahıs sigortalarında %100; ücretin %15’i aylık ve yıllık brüt asgari ücret ortak sınırı |
 
 ## Tek dönem karşılaştırmaları
 
@@ -127,6 +128,20 @@ Nisan vakası iki tarih segmentiyle hesaplanır ve segment matrahlarının topla
 Çalışan gelir vergisi kesintisi ile işveren terkini birbirine karıştırılmaz. [GİB 311 Seri No.lu Tebliğ](https://www.gib.gov.tr/mevzuat/kanun/433/teblig/6679) terkin edilen tutarın işverene kaldığını, [GİB 331 Seri No.lu Tebliğ](https://gib.gov.tr/mevzuat/kanun/433/teblig/11821) ve [5746 Seri No:10 Tebliği](https://gib.gov.tr/mevzuat/kanun/485/teblig/11822) 40 kat hesabını, [5746 Seri No:11](https://www.gib.gov.tr/duyuru-arsivi/guncel/14248_5746_sayili_arastirma%2C_gelistirme_ve_tasarim_faaliyetlerinin_desteklenmesi_hakkinda_kanun_genel_tebligi_seri_no%3A_5nde__degisiklik_yapilmasina_dair_teblig_seri__no%3A_11_492025_tarihli_ve_33007_sayili_resmi_gazetede_yayimlandi) ise ücret damga vergisi istisnasındaki aynı sınırı doğrular.
 
 Aynı testte 297.270 TL uygun PEK için önce 5.945,40 TL iki puan indirimi, sonra kalan MYÖ/GSS/KVSK işveren payının yarısı olan 29.355,42 TL 5746/15746 desteği uygulanır. 50.000 TL kısmi uygun PEK senaryosunda ikinci destek yalnız 4.937,50 TL olur; motor teşviki tüm SGK matrahına yaymaz.
+
+## Çalışan sigorta primi gelir vergisi indirimi benchmarkı
+
+`tr-2026.08` için Ocak ayında 100.000 TL brüt ücret ve sıfır kümülatif durumla iki doğrulanmış prim senaryosu sabit test edilir. Çalışan SGK ve işsizlik toplamı 15.000 TL olduğundan indirim öncesi gelir vergisi matrahı 85.000 TL, aylık ortak sınır `100.000 × %15 = 15.000 TL`, yıllık sınır `33.030 × 12 = 396.360 TL`’dir.
+
+| Kalem | 10.000 TL özel sağlık | 10.000 TL birikim primli hayat |
+|---|---:|---:|
+| Uygun oran | %100 | %50 |
+| Uygun ve uygulanan indirim | 10.000,00 | 5.000,00 |
+| İndirim sonrası GV matrahı | 75.000,00 | 80.000,00 |
+| Ödenecek gelir vergisi | 7.038,67 | 7.788,67 |
+| Net ücret | 77.453,03 | 76.703,03 |
+
+Prim bordroda çalışanın nakit ücretinden ayrıca kesilmez; benchmark yalnız gelir vergisi matrah etkisini ölçer. SGK ve damga vergisi değişmeden kalır. Ortak aylık sınır testinde 10.000 TL özel sağlık ile 20.000 TL birikim primli hayat priminin uygun toplamı 20.000 TL olsa da yalnız 15.000 TL uygulanır. Yıllık tüketim 392.000 TL olduğunda son 10.000 TL özel sağlık priminin yalnız 4.360 TL’si uygulanır ve sonraki durum tam 396.360 TL’ye ulaşır. Sınıra takılan 5.640 TL sonuç kırılımında ve uyarıda görünür.
 
 ## 50.000 TL için 12 aylık kümülatif seri
 

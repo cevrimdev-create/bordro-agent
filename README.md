@@ -18,6 +18,7 @@ Stateless, config-driven Türkiye bordro hesaplama servisi.
 - damga vergisi ve asgari ücret damga vergisi istisnası;
 - prime esas kazanç alt/üst sınırları;
 - dışarıdan alınan kümülatif gelir vergisi ve asgari ücret istisnası durumu (`prior_state`);
+- çalışanın ödediği özel sağlık/şahıs sigortası primlerinin doğrulanmış claim üzerinden gelir vergisi matrahından indirimi, ortak aylık ve yıllık sınır durumu;
 - çağıranın uygunluğunu doğruladığı 2026 işveren SGK 2/5 puan indirimleri ve 4447 Geçici 10 kapsamındaki 06111 desteği;
 - 4691 teknokent ve 5746/TÜBİTAK Ar-Ge ücretlerinde 40 asgari ücret sınırı, gelir vergisi stopaj terkini, damga vergisi istisnası ve 5746/15746 SGK işveren payı desteği;
 - çağıranın işyeri toplamıyla uzlaştırıp personele tahsis ettiği uygun prim günleri üzerinden 2026 asgari ücret desteği;
@@ -32,13 +33,13 @@ Stateless, config-driven Türkiye bordro hesaplama servisi.
 Önce config’i doğrula:
 
 ```bash
-go run ./cmd/bordro-api -config config/tr-2026.07.json -validate-config
+go run ./cmd/bordro-api -config config/tr-2026.08.json -validate-config
 ```
 
 API’yi başlat:
 
 ```bash
-go run ./cmd/bordro-api -config config/tr-2026.07.json -addr :8080
+go run ./cmd/bordro-api -config config/tr-2026.08.json -addr :8080
 ```
 
 Servis `POST /v1/calculate`, `POST /v1/calculate-batch`, `GET /v1/capabilities` ve `GET /healthz` endpoint’lerini açar.
@@ -51,7 +52,7 @@ Makine-okunabilir HTTP sözleşmesi [`api/openapi.json`](api/openapi.json) için
 curl -sS http://localhost:8080/v1/capabilities
 ```
 
-Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Her kazanç için miktar birimi, varsa kabul edilen azami birim tutar, nakit ödenip ödenmediği, işveren maliyetine girip girmediği, SGK/GV/damga matrah davranışları, tarihli istisna `periods` dizileri ve gerekli doğrulanmış `required_claim_facts` ilan edilir. SGK teşviklerinde hedef işveren prim bileşenleri `applies_to`; 4691/5746 ücret rejimlerinde 40 kat çarpanı, sabit veya nitelik fact’ine bağlı terkin oranları ve gerekli uygunluk girdileri `wage_tax_incentives` altında gösterilir. İşyeri bazlı krediler `employer_supports` altında birim ve `unit_amount` bilgisiyle ilan edilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
+Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Her kazanç için miktar birimi, varsa kabul edilen azami birim tutar, nakit ödenip ödenmediği, işveren maliyetine girip girmediği, SGK/GV/damga matrah davranışları, tarihli istisna `periods` dizileri ve gerekli doğrulanmış `required_claim_facts` ilan edilir. Çalışan sigorta primi indirimleri, uygun oranları ve ortak limitleri `income_tax_deductions` ile `income_tax_deduction_limits` altında; SGK teşviklerinde hedef işveren prim bileşenleri `applies_to`; 4691/5746 ücret rejimleri `wage_tax_incentives`; işyeri bazlı krediler `employer_supports` altında gösterilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
 
 ## Render deploy
 
@@ -68,7 +69,7 @@ curl -sS http://localhost:8080/v1/calculate \
   -H 'Content-Type: application/json' \
   -d '{
     "profile_id": "tr-private-4a",
-    "rule_set_version": "tr-2026.07",
+    "rule_set_version": "tr-2026.08",
     "period": "2026-07",
     "payment_date": "2026-07-31",
     "company": {
@@ -89,18 +90,20 @@ curl -sS http://localhost:8080/v1/calculate \
         "quantity": 1
       }
     ],
+    "income_tax_deductions": [],
     "prior_state": {
       "year": 2026,
       "as_of_period": "",
       "cumulative_income_tax_base_before_period": "0.00",
-      "cumulative_minimum_wage_tax_base_before_period": "0.00"
+      "cumulative_minimum_wage_tax_base_before_period": "0.00",
+      "cumulative_insurance_pension_deduction_before_period": "0.00"
     }
   }'
 ```
 
 `earnings` içinde vergi veya SGK bayrağı gönderilmez. Bu sınıflandırmayı muhasebecinin yönettiği config içindeki `earning_types` belirler. Kullanıcı yalnızca kod, birim tutar ve miktarı gönderir; motor `amount × quantity` hesaplar. Miktarın `payment`, `worked_day` veya `hour` olduğu `/v1/capabilities` yanıtındaki `quantity_unit` alanından keşfedilir. `worked_day` miktarı `employee.days` değerini aşamaz.
 
-Aktif `tr-2026.07` paketi `base_salary`, `gross_bonus`, `overtime_pay`, `meal_allowance_cash`, `meal_benefit_in_kind`, `meal_card_in_kind`, `transport_allowance_cash`, `transport_service_in_kind` ve `transport_card_in_kind` kodlarını destekler. `overtime_pay` için `amount`, çağıran sistemin 4857 kapsamındaki çalışma türünü ve zam oranını dikkate alarak önceden hesapladığı saatlik brüt fazla çalışma tutarıdır; motor puantajdan ücret türetmez.
+Aktif `tr-2026.08` paketi `base_salary`, `gross_bonus`, `overtime_pay`, `meal_allowance_cash`, `meal_benefit_in_kind`, `meal_card_in_kind`, `transport_allowance_cash`, `transport_service_in_kind` ve `transport_card_in_kind` kazanç kodlarını destekler. `overtime_pay` için `amount`, çağıran sistemin 4857 kapsamındaki çalışma türünü ve zam oranını dikkate alarak önceden hesapladığı saatlik brüt fazla çalışma tutarıdır; motor puantajdan ücret türetmez.
 
 Nakit yemek ve yemek kartı yardımında SGK istisnası 1 Ocak–16 Nisan 2026 çalışılan günleri için 158 TL, 17 Nisan 2026 ve sonrası için 300 TL’dir. Gelir ve damga vergisi istisnası günlük 300 TL’dir; aşan kısımlar ilgili matraha girer. İşyerinde veya müştemilatında işverenin kendi imkânıyla ya da dışarıdan hizmet alarak sağladığı yemek, `workplace_or_annex_meal_service_provided=true` doğrulandığında SGK matrahından tamamen hariçtir. İşveren servisinin tutarı da net ödemeyi ve vergi/prim matrahlarını artırmaz, fakat işveren maliyetine eklenir. Nakit yol yardımı mevcut pakette tüm matrahlara dahildir. Sonuçtaki `gross_total` yalnız nakit ödenecek kazançların toplamıdır; her satırın nakit tutarı, işveren maliyeti, matraha giren ve istisna edilen bölümleri `earnings` kırılımında ayrı gösterilir. Satırdaki SGK matrahı dönem alt/üst sınırından, gelir/damga tutarları ise dönem düzeyindeki çalışan primi ve asgari ücret istisnalarından önceki sınıflandırma tutarlarıdır; nihai değerler `bases` altında yer alır.
 
@@ -139,7 +142,30 @@ Toplu taşıma kartı/bileti için KDV hariç günlük tutar en fazla 158 TL ola
 }
 ```
 
-Kart/bilet menfaati bu sınırlar içinde nakit ve vergi/prim matrahı değildir, ancak işveren maliyetine girer. Günlük 158 TL üzeri GİB uygulamasında net ücret ve brütleştirme gerektirdiğinden mevcut motor `earning_unit_amount_exceeds_limit` ile reddeder. Özel sağlık ve BES de ortak SGK tavanı ile şartlı gelir vergisi/brütleştirme modeli tamamlanana kadar desteklenen kodlar arasında değildir.
+Kart/bilet menfaati bu sınırlar içinde nakit ve vergi/prim matrahı değildir, ancak işveren maliyetine girer. Günlük 158 TL üzeri GİB uygulamasında net ücret ve brütleştirme gerektirdiğinden mevcut motor `earning_unit_amount_exceeds_limit` ile reddeder. İşverenin ödediği özel sağlık primi ile işveren BES katkısı, ortak SGK tavanı ve net menfaat/brütleştirme koordinasyonu tamamlanana kadar kazanç kodu olarak desteklenmez; çalışanın kendi ödediği sigorta priminin gelir vergisi indirimi ise aşağıdaki ayrı claim sözleşmesiyle desteklenir.
+
+Çalışanın kendisi, eşi veya küçük çocuğu için ödediği doğrulanmış prim `income_tax_deductions` dizisinde gönderilir. Özel sağlık ve diğer uygun şahıs sigortalarında primin %100’ü, birikim primli hayat sigortasında %50’si değerlendirilir. Tüm claim’ler birlikte aylık vergiye tabi brüt ücretin %15’i, yıllık brüt asgari ücret ve mevcut gelir vergisi matrahıyla sınırlandırılır:
+
+```json
+"income_tax_deductions": [
+  {
+    "code": "employee_private_health_insurance",
+    "eligibility_confirmed": true,
+    "premium_amount": "10000.00",
+    "facts": {
+      "insured_relation": "self",
+      "turkey_resident_insurer_verified": true,
+      "premium_period_matches_payroll_month": true,
+      "premium_paid_by_period_end": true,
+      "payment_document_verified": true,
+      "payment_document_submitted_in_period": true,
+      "no_duplicate_deduction": true
+    }
+  }
+]
+```
+
+Motor primi net ücretten tahsil etmez; yalnız vergi matrahı indirimini hesaplar. Uygulanan ve limite takılan tutarlar `income_tax_deductions` kırılımında, toplam indirim `bases.income_tax_deductions` alanında döner. Yıllık ortak tüketim sonucu `next_state.cumulative_insurance_pension_deduction_before_period` içindedir. `.08` ve sonraki paketleri kullanan JSON istekleri bu durum alanını başlangıçta `"0.00"` olsa bile açıkça göndermelidir. Çalışan sigorta indirimi ile 4691/5746 ücret rejiminin aynı bordroda koordinasyonu henüz desteklenmediği için bu iki claim ailesi birlikte gönderilirse istek reddedilir.
 
 JSON çağrılarında hukuki veya hesap durumunu belirleyen sıfır değerli alanlar açıkça gönderilmelidir. Örneğin `company.manufacturing: false`, `employee.retired_or_sgdp: false`, `prior_state.as_of_period: ""` ve başlangıç kümülatif matrahları istekten çıkarılırsa motor bunları varsaymaz; `missing_required_fact` hatası döndürür. Aynı şekilde sıfır tutarlı bir kazanç gönderilecekse `amount: "0.00"` açıkça bulunmalıdır.
 
@@ -235,7 +261,7 @@ Mutabakat eksikse, onaylanmamışsa veya toplamlar farklıysa endpoint `422 vali
 
 ## Stateless sınırı
 
-Servis config’i bellekte okur; çalışan verisini, batch içeriğini, istek gövdesini veya `prior_state` değerini kalıcı olarak yazmaz. Kümülatif gelir vergisi matrahını ve asgari ücret istisnası matrahını saklama, sonraki çağrıda `prior_state` olarak geri gönderme görevi çağıran sisteme aittir. `as_of_period` dolu olan sonraki dönem isteklerinde iki kümülatif alan da gönderilmelidir.
+Servis config’i bellekte okur; çalışan verisini, batch içeriğini, istek gövdesini veya `prior_state` değerini kalıcı olarak yazmaz. Kümülatif gelir vergisi matrahını, asgari ücret istisnası matrahını ve sigorta/BES ortak yıllık limit tüketimini saklama, sonraki çağrıda `prior_state` olarak geri gönderme görevi çağıran sisteme aittir. `.08` paketinde üç kümülatif alan da açıkça gönderilmelidir.
 
 Config sürümleri değiştirilemez release artefaktları gibi ele alınmalıdır. Servis yüklenen dosyanın tam byte içeriğinden SHA-256 üretir ve bunu `rule_set_sha256` olarak health, capabilities ve hesap sonucunda döndürür. Geçmiş bordroyu yeniden üretmek için çağıran sistem kullanılan config sürümünü, `rule_set_sha256` değerini, input’u ve sonucu kendi tarafında saklamalıdır.
 

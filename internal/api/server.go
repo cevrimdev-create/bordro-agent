@@ -21,16 +21,37 @@ type Server struct {
 }
 
 type capabilitiesResponse struct {
-	ProfileID         string                       `json:"profile_id"`
-	RuleSetVersion    string                       `json:"rule_set_version"`
-	RuleSetSHA256     string                       `json:"rule_set_sha256"`
-	ValidFrom         string                       `json:"valid_from"`
-	ValidTo           string                       `json:"valid_to"`
-	Currency          string                       `json:"currency"`
-	EarningTypes      []earningCapability          `json:"earning_types"`
-	Incentives        []incentiveCapability        `json:"incentives"`
-	WageTaxIncentives []wageTaxIncentiveCapability `json:"wage_tax_incentives"`
-	EmployerSupports  []employerSupportCapability  `json:"employer_supports"`
+	ProfileID                string                              `json:"profile_id"`
+	RuleSetVersion           string                              `json:"rule_set_version"`
+	RuleSetSHA256            string                              `json:"rule_set_sha256"`
+	ValidFrom                string                              `json:"valid_from"`
+	ValidTo                  string                              `json:"valid_to"`
+	Currency                 string                              `json:"currency"`
+	EarningTypes             []earningCapability                 `json:"earning_types"`
+	IncomeTaxDeductionLimits *incomeTaxDeductionLimitsCapability `json:"income_tax_deduction_limits,omitempty"`
+	IncomeTaxDeductions      []incomeTaxDeductionCapability      `json:"income_tax_deductions"`
+	Incentives               []incentiveCapability               `json:"incentives"`
+	WageTaxIncentives        []wageTaxIncentiveCapability        `json:"wage_tax_incentives"`
+	EmployerSupports         []employerSupportCapability         `json:"employer_supports"`
+}
+
+type incomeTaxDeductionLimitsCapability struct {
+	MonthlyGrossWageRate        string `json:"monthly_gross_wage_rate"`
+	AnnualMinimumWageMultiplier int64  `json:"annual_minimum_wage_multiplier"`
+	RuleID                      string `json:"rule_id"`
+	SourceID                    string `json:"source_id"`
+}
+
+type incomeTaxDeductionCapability struct {
+	Code               string                `json:"code"`
+	Description        string                `json:"description"`
+	Kind               string                `json:"kind"`
+	EligibleRate       string                `json:"eligible_rate"`
+	ValidFrom          string                `json:"valid_from"`
+	ValidTo            string                `json:"valid_to"`
+	RequiredClaimFacts []claimFactCapability `json:"required_claim_facts"`
+	RuleID             string                `json:"rule_id"`
+	SourceIDs          []string              `json:"source_ids"`
 }
 
 type earningCapability struct {
@@ -173,6 +194,38 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 			SourceIDs:          earning.SourceIDs(),
 		})
 	}
+	incomeTaxDeductions := make([]incomeTaxDeductionCapability, 0, len(s.config.IncomeTaxDeductions))
+	for _, deduction := range s.config.IncomeTaxDeductions {
+		requiredFacts := make([]claimFactCapability, 0, len(deduction.RequiredClaimFacts))
+		for _, requirement := range deduction.RequiredClaimFacts {
+			requiredFacts = append(requiredFacts, claimFactCapability{
+				Code:            requirement.Code,
+				Type:            requirement.Type,
+				ExpectedBoolean: requirement.ExpectedBoolean,
+				AllowedValues:   append([]string(nil), requirement.AllowedValues...),
+			})
+		}
+		incomeTaxDeductions = append(incomeTaxDeductions, incomeTaxDeductionCapability{
+			Code:               deduction.Code,
+			Description:        deduction.Description,
+			Kind:               deduction.Kind,
+			EligibleRate:       deduction.EligibleRate.String(),
+			ValidFrom:          deduction.ValidFrom,
+			ValidTo:            deduction.ValidTo,
+			RequiredClaimFacts: requiredFacts,
+			RuleID:             deduction.RuleID,
+			SourceIDs:          deduction.SourceIDs(),
+		})
+	}
+	var incomeTaxDeductionLimits *incomeTaxDeductionLimitsCapability
+	if limits := s.config.IncomeTaxDeductionLimits; limits != nil {
+		incomeTaxDeductionLimits = &incomeTaxDeductionLimitsCapability{
+			MonthlyGrossWageRate:        limits.MonthlyGrossWageRate.String(),
+			AnnualMinimumWageMultiplier: limits.AnnualMinimumWageMultiplier,
+			RuleID:                      limits.RuleID,
+			SourceID:                    limits.SourceID,
+		}
+	}
 	incentives := make([]incentiveCapability, 0, len(s.config.Incentives))
 	for _, incentive := range s.config.Incentives {
 		var rate *string
@@ -272,16 +325,18 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, capabilitiesResponse{
-		ProfileID:         s.config.ProfileID,
-		RuleSetVersion:    s.config.RuleSetVersion,
-		RuleSetSHA256:     s.config.ArtifactSHA256,
-		ValidFrom:         s.config.ValidFrom,
-		ValidTo:           s.config.ValidTo,
-		Currency:          s.config.Currency,
-		EarningTypes:      earningTypes,
-		Incentives:        incentives,
-		WageTaxIncentives: wageTaxIncentives,
-		EmployerSupports:  employerSupports,
+		ProfileID:                s.config.ProfileID,
+		RuleSetVersion:           s.config.RuleSetVersion,
+		RuleSetSHA256:            s.config.ArtifactSHA256,
+		ValidFrom:                s.config.ValidFrom,
+		ValidTo:                  s.config.ValidTo,
+		Currency:                 s.config.Currency,
+		EarningTypes:             earningTypes,
+		IncomeTaxDeductionLimits: incomeTaxDeductionLimits,
+		IncomeTaxDeductions:      incomeTaxDeductions,
+		Incentives:               incentives,
+		WageTaxIncentives:        wageTaxIncentives,
+		EmployerSupports:         employerSupports,
 	})
 }
 

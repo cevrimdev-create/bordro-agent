@@ -183,6 +183,47 @@ func TestValidateResearchIncentiveRules(t *testing.T) {
 	})
 }
 
+func TestLoadIncomeTaxDeductionRuleSet(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.08.json"))
+	if err != nil {
+		t.Fatalf("load income-tax deduction config: %v", err)
+	}
+	if config.RuleSetVersion != "tr-2026.08" || config.IncomeTaxDeductionLimits == nil || len(config.IncomeTaxDeductions) != 3 {
+		t.Fatalf("unexpected income-tax deduction config: %#v", config)
+	}
+	if config.IncomeTaxDeductionLimits.MonthlyGrossWageRate.String() != "0.15" || config.IncomeTaxDeductionLimits.AnnualMinimumWageMultiplier != 12 {
+		t.Fatalf("unexpected shared limits: %#v", config.IncomeTaxDeductionLimits)
+	}
+	life, exists := config.IncomeTaxDeduction("employee_life_insurance_savings")
+	if !exists || life.EligibleRate.String() != "0.5" {
+		t.Fatalf("unexpected life-insurance rule: %#v", life)
+	}
+}
+
+func TestValidateIncomeTaxDeductionRules(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.08.json"))
+	if err != nil {
+		t.Fatalf("load income-tax deduction config: %v", err)
+	}
+
+	t.Run("rules require shared limits", func(t *testing.T) {
+		invalid := config
+		invalid.IncomeTaxDeductionLimits = nil
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "income_tax_deduction_limits is required") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+
+	t.Run("eligible rate cannot exceed one", func(t *testing.T) {
+		invalid := config
+		invalid.IncomeTaxDeductions = append([]IncomeTaxDeductionRule(nil), config.IncomeTaxDeductions...)
+		invalid.IncomeTaxDeductions[0].EligibleRate = money.Rate(1_000_001)
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "eligible_rate must be between 0 and 1") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+}
+
 func TestValidateEmployerSupportRule(t *testing.T) {
 	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.03.json"))
 	if err != nil {

@@ -21,7 +21,8 @@ const (
 	IncentiveKindEmployerRemainingBalanceCoverage     = "employer_premium_remaining_balance_coverage"
 	IncentiveKindEmployerRemainingBalanceRateCoverage = "employer_premium_remaining_balance_rate_coverage"
 
-	WageTaxIncentiveKindWithholdingRelief = "withholding_relief"
+	WageTaxIncentiveKindWithholdingRelief          = "withholding_relief"
+	IncomeTaxDeductionKindEmployeeInsurancePremium = "employee_insurance_premium"
 
 	EmployerComponentLongTerm     = "employer_long_term"
 	EmployerComponentHealth       = "employer_health"
@@ -49,22 +50,53 @@ const (
 )
 
 type Config struct {
-	SchemaVersion     string                 `json:"schema_version"`
-	ProfileID         string                 `json:"profile_id"`
-	RuleSetVersion    string                 `json:"rule_set_version"`
-	ValidFrom         string                 `json:"valid_from"`
-	ValidTo           string                 `json:"valid_to"`
-	Currency          string                 `json:"currency"`
-	Rounding          RoundingConfig         `json:"rounding"`
-	Parameters        Parameters             `json:"parameters"`
-	RuleRefs          RuleRefs               `json:"rule_refs"`
-	EarningTypes      []EarningType          `json:"earning_types"`
-	Incentives        []IncentiveRule        `json:"incentives"`
-	WageTaxIncentives []WageTaxIncentiveRule `json:"wage_tax_incentives,omitempty"`
-	EmployerSupports  []EmployerSupportRule  `json:"employer_supports,omitempty"`
-	IncomeTaxBrackets []IncomeTaxBracket     `json:"income_tax_brackets"`
-	Sources           []Source               `json:"sources"`
-	ArtifactSHA256    string                 `json:"-"`
+	SchemaVersion            string                    `json:"schema_version"`
+	ProfileID                string                    `json:"profile_id"`
+	RuleSetVersion           string                    `json:"rule_set_version"`
+	ValidFrom                string                    `json:"valid_from"`
+	ValidTo                  string                    `json:"valid_to"`
+	Currency                 string                    `json:"currency"`
+	Rounding                 RoundingConfig            `json:"rounding"`
+	Parameters               Parameters                `json:"parameters"`
+	RuleRefs                 RuleRefs                  `json:"rule_refs"`
+	EarningTypes             []EarningType             `json:"earning_types"`
+	IncomeTaxDeductionLimits *IncomeTaxDeductionLimits `json:"income_tax_deduction_limits,omitempty"`
+	IncomeTaxDeductions      []IncomeTaxDeductionRule  `json:"income_tax_deductions,omitempty"`
+	Incentives               []IncentiveRule           `json:"incentives"`
+	WageTaxIncentives        []WageTaxIncentiveRule    `json:"wage_tax_incentives,omitempty"`
+	EmployerSupports         []EmployerSupportRule     `json:"employer_supports,omitempty"`
+	IncomeTaxBrackets        []IncomeTaxBracket        `json:"income_tax_brackets"`
+	Sources                  []Source                  `json:"sources"`
+	ArtifactSHA256           string                    `json:"-"`
+}
+
+// IncomeTaxDeductionLimits is shared by employee-paid insurance premiums and
+// future employer BES allocations so the monthly and annual caps cannot be
+// consumed independently by two rule families.
+type IncomeTaxDeductionLimits struct {
+	MonthlyGrossWageRate        money.Rate `json:"monthly_gross_wage_rate"`
+	AnnualMinimumWageMultiplier int64      `json:"annual_minimum_wage_multiplier"`
+	RuleID                      string     `json:"rule_id"`
+	SourceID                    string     `json:"source_id"`
+}
+
+type IncomeTaxDeductionRule struct {
+	Code                string                 `json:"code"`
+	Description         string                 `json:"description"`
+	Kind                string                 `json:"kind"`
+	EligibleRate        money.Rate             `json:"eligible_rate"`
+	ValidFrom           string                 `json:"valid_from"`
+	ValidTo             string                 `json:"valid_to"`
+	RequiredClaimFacts  []ClaimFactRequirement `json:"required_claim_facts,omitempty"`
+	RuleID              string                 `json:"rule_id"`
+	SourceID            string                 `json:"source_id"`
+	AdditionalSourceIDs []string               `json:"additional_source_ids,omitempty"`
+}
+
+func (r IncomeTaxDeductionRule) SourceIDs() []string {
+	result := make([]string, 0, 1+len(r.AdditionalSourceIDs))
+	result = append(result, r.SourceID)
+	return append(result, r.AdditionalSourceIDs...)
 }
 
 type RoundingConfig struct {
@@ -485,6 +517,82 @@ func (c Config) Validate() error {
 	}
 	if _, exists := earningCodes["base_salary"]; !exists {
 		problems = append(problems, "earning_types must define base_salary")
+	}
+
+	if len(c.IncomeTaxDeductions) == 0 {
+		if c.IncomeTaxDeductionLimits != nil {
+			problems = append(problems, "income_tax_deduction_limits must be omitted when income_tax_deductions is empty")
+		}
+	} else if c.IncomeTaxDeductionLimits == nil {
+		problems = append(problems, "income_tax_deduction_limits is required when income_tax_deductions is not empty")
+	} else {
+		limits := c.IncomeTaxDeductionLimits
+		if limits.MonthlyGrossWageRate <= 0 || limits.MonthlyGrossWageRate > 1_000_000 {
+			problems = append(problems, "income_tax_deduction_limits.monthly_gross_wage_rate must be between 0 and 1")
+		}
+		if limits.AnnualMinimumWageMultiplier <= 0 {
+			problems = append(problems, "income_tax_deduction_limits.annual_minimum_wage_multiplier must be positive")
+		} else if _, err := c.Parameters.MonthlyGrossMinimumWage.MulIntChecked(limits.AnnualMinimumWageMultiplier); err != nil {
+			problems = append(problems, "income_tax_deduction_limits.annual_minimum_wage_multiplier produces an out-of-range amount")
+		}
+		if limits.RuleID == "" {
+			problems = append(problems, "income_tax_deduction_limits.rule_id is required")
+		}
+		if limits.SourceID == "" {
+			problems = append(problems, "income_tax_deduction_limits.source_id is required")
+		} else if _, exists := sourceIDs[limits.SourceID]; !exists {
+			problems = append(problems, "income_tax_deduction_limits.source_id references unknown source_id "+limits.SourceID)
+		}
+	}
+
+	incomeTaxDeductionCodes := make(map[string]struct{}, len(c.IncomeTaxDeductions))
+	for index, deduction := range c.IncomeTaxDeductions {
+		prefix := fmt.Sprintf("income_tax_deductions[%d]", index)
+		if deduction.Code == "" {
+			problems = append(problems, prefix+".code is required")
+		} else if _, duplicate := incomeTaxDeductionCodes[deduction.Code]; duplicate {
+			problems = append(problems, "duplicate income tax deduction code "+deduction.Code)
+		}
+		incomeTaxDeductionCodes[deduction.Code] = struct{}{}
+		if deduction.Description == "" {
+			problems = append(problems, prefix+".description is required")
+		}
+		if deduction.Kind != IncomeTaxDeductionKindEmployeeInsurancePremium {
+			problems = append(problems, prefix+".kind is not supported")
+		}
+		if deduction.EligibleRate <= 0 || deduction.EligibleRate > 1_000_000 {
+			problems = append(problems, prefix+".eligible_rate must be between 0 and 1")
+		}
+		problems = append(problems, validateClaimFactRequirements(prefix, deduction.RequiredClaimFacts)...)
+		validFrom, validFromErr := parseDate(deduction.ValidFrom)
+		validTo, validToErr := parseDate(deduction.ValidTo)
+		if validFromErr != nil {
+			problems = append(problems, prefix+".valid_from must be YYYY-MM-DD")
+		}
+		if validToErr != nil {
+			problems = append(problems, prefix+".valid_to must be YYYY-MM-DD")
+		}
+		if validFromErr == nil && validToErr == nil && validFrom.After(validTo) {
+			problems = append(problems, prefix+".valid_from cannot be after valid_to")
+		}
+		if deduction.RuleID == "" {
+			problems = append(problems, prefix+".rule_id is required")
+		}
+		if deduction.SourceID == "" {
+			problems = append(problems, prefix+".source_id is required")
+		} else if _, exists := sourceIDs[deduction.SourceID]; !exists {
+			problems = append(problems, prefix+".source_id references unknown source_id "+deduction.SourceID)
+		}
+		seenSources := map[string]struct{}{deduction.SourceID: {}}
+		for _, sourceID := range deduction.AdditionalSourceIDs {
+			if _, duplicate := seenSources[sourceID]; duplicate {
+				problems = append(problems, prefix+".additional_source_ids contains duplicate source_id "+sourceID)
+			}
+			seenSources[sourceID] = struct{}{}
+			if _, exists := sourceIDs[sourceID]; !exists {
+				problems = append(problems, prefix+".additional_source_ids references unknown source_id "+sourceID)
+			}
+		}
 	}
 
 	incentiveCodes := make(map[string]struct{}, len(c.Incentives))
@@ -927,6 +1035,15 @@ func (c Config) Incentive(code string) (IncentiveRule, bool) {
 		}
 	}
 	return IncentiveRule{}, false
+}
+
+func (c Config) IncomeTaxDeduction(code string) (IncomeTaxDeductionRule, bool) {
+	for _, deduction := range c.IncomeTaxDeductions {
+		if deduction.Code == code {
+			return deduction, true
+		}
+	}
+	return IncomeTaxDeductionRule{}, false
 }
 
 func (c Config) WageTaxIncentive(code string) (WageTaxIncentiveRule, bool) {

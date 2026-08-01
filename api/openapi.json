@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Bordro Agent API",
-    "version": "0.8.0",
+    "version": "0.9.0",
     "description": "Stateless, config-driven Türkiye payroll calculation API. The current service has no built-in authentication and must be placed behind a trusted gateway before public deployment."
   },
   "paths": {
@@ -399,6 +399,33 @@
           }
         }
       },
+      "IncomeTaxDeductionClaim": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "eligibility_confirmed",
+          "premium_amount"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "eligibility_confirmed": {
+            "type": "boolean"
+          },
+          "premium_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "facts": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ClaimFactValue"
+            }
+          }
+        }
+      },
       "EmployerSupportClaim": {
         "type": "object",
         "additionalProperties": false,
@@ -451,6 +478,14 @@
           },
           "cumulative_minimum_wage_tax_base_before_period": {
             "$ref": "#/components/schemas/Money"
+          },
+          "cumulative_insurance_pension_deduction_before_period": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              }
+            ],
+            "description": "Year-to-date amount already consuming the shared employee-insurance/employer-BES annual deduction limit; required by tr-2026.08 and later rule packages"
           }
         }
       },
@@ -477,7 +512,7 @@
           "rule_set_version": {
             "type": "string",
             "examples": [
-              "tr-2026.07"
+              "tr-2026.08"
             ]
           },
           "period": {
@@ -500,6 +535,14 @@
             "items": {
               "$ref": "#/components/schemas/Earning"
             }
+          },
+          "income_tax_deductions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncomeTaxDeductionClaim"
+            },
+            "default": [],
+            "description": "Employee-paid insurance premiums verified by the caller; these reduce only the wage income-tax base"
           },
           "incentives": {
             "type": "array",
@@ -663,6 +706,61 @@
           }
         }
       },
+      "IncomeTaxDeductionLineItem": {
+        "type": "object",
+        "required": [
+          "code",
+          "description",
+          "premium_amount",
+          "eligible_rate",
+          "eligible_amount",
+          "applied_amount",
+          "unapplied_amount",
+          "monthly_gross_wage_limit",
+          "annual_limit_remaining_before",
+          "rule_id",
+          "source_ids"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "premium_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "eligible_rate": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "eligible_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "applied_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "unapplied_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "monthly_gross_wage_limit": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "annual_limit_remaining_before": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "source_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "EmployerSupportLineItem": {
         "type": "object",
         "required": [
@@ -707,6 +805,8 @@
           "sgk",
           "income_tax_gross",
           "employee_social_contributions",
+          "income_tax_base_before_deductions",
+          "income_tax_deductions",
           "income_tax",
           "income_tax_base",
           "income_tax_before_exemption",
@@ -730,6 +830,12 @@
             "$ref": "#/components/schemas/Money"
           },
           "employee_social_contributions": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "income_tax_base_before_deductions": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "income_tax_deductions": {
             "$ref": "#/components/schemas/Money"
           },
           "income_tax": {
@@ -827,6 +933,7 @@
           "employee_id",
           "gross_total",
           "earnings",
+          "income_tax_deductions",
           "bases",
           "employee_deductions",
           "employer_costs",
@@ -869,6 +976,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EarningLineItem"
+            }
+          },
+          "income_tax_deductions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncomeTaxDeductionLineItem"
             }
           },
           "bases": {
@@ -1142,7 +1255,8 @@
           "employer_cost_total",
           "employer_incentives_total",
           "employer_tax_incentives_total",
-          "employer_supports_total"
+          "employer_supports_total",
+          "income_tax_deductions_total"
         ],
         "properties": {
           "gross_total": {
@@ -1172,6 +1286,9 @@
             "$ref": "#/components/schemas/Money"
           },
           "employer_supports_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "income_tax_deductions_total": {
             "$ref": "#/components/schemas/Money"
           }
         }
@@ -1376,6 +1493,83 @@
           },
           "stamp_tax": {
             "$ref": "#/components/schemas/EarningBaseTreatmentCapability"
+          }
+        }
+      },
+      "IncomeTaxDeductionLimitsCapability": {
+        "type": "object",
+        "required": [
+          "monthly_gross_wage_rate",
+          "annual_minimum_wage_multiplier",
+          "rule_id",
+          "source_id"
+        ],
+        "properties": {
+          "monthly_gross_wage_rate": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "annual_minimum_wage_multiplier": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        }
+      },
+      "IncomeTaxDeductionCapability": {
+        "type": "object",
+        "required": [
+          "code",
+          "description",
+          "kind",
+          "eligible_rate",
+          "valid_from",
+          "valid_to",
+          "required_claim_facts",
+          "rule_id",
+          "source_ids"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["employee_insurance_premium"]
+          },
+          "eligible_rate": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "valid_to": {
+            "type": "string",
+            "format": "date"
+          },
+          "required_claim_facts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClaimFactCapability"
+            }
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "source_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -1584,6 +1778,7 @@
           "valid_to",
           "currency",
           "earning_types",
+          "income_tax_deductions",
           "incentives",
           "wage_tax_incentives",
           "employer_supports"
@@ -1617,6 +1812,20 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EarningCapability"
+            }
+          },
+          "income_tax_deduction_limits": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IncomeTaxDeductionLimitsCapability"
+              }
+            ],
+            "description": "Present when the loaded rule package advertises income-tax deduction rules"
+          },
+          "income_tax_deductions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncomeTaxDeductionCapability"
             }
           },
           "incentives": {

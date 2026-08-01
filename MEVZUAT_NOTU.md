@@ -115,6 +115,8 @@ Motorun teknik teşvik modeli işveren prim faydasını tek bir toplam oran olar
 
 `tr-2026.07`, 4691 ve 5746 ücret teşviklerini kazanç matrah istisnası gibi modellemek yerine ayrı `wage_tax_incentives` katmanına alır. Çalışandan hesaplanan gelir vergisi kesintisi korunur; işverende kalan stopaj terkini ve vergi dairesine ödenecek bakiye ayrı döner. Dış süreçte doğrulanmış uygun brüt ücret, aylık brüt asgari ücretin 40 katıyla sınırlandırılır; 4691 için %100, 5746 için nitelik fact’ine göre %95/%90/%80 terkin uygulanır. Damga vergisi istisnası aynı sınır içinde fakat çalışan kesintisini etkileyen ayrı hesap aşamasıdır. Paket ayrıca `sgk_5746_15746` ile normal puan indirimi sonrasında yalnız doğrulanmış uygun PEK’e ait kalan işveren sigorta primi payının %50’sini karşılar.
 
+`tr-2026.08`, GVK 63/3 kapsamındaki çalışan tarafından ödenen hayat/şahıs sigortası primlerini ayrı `income_tax_deductions` katmanında açar. Özel sağlık ile ölüm, kaza, hastalık, engellilik, işsizlik, analık, doğum ve tahsil sigortalarında uygun primin %100’ü; birikim primli hayat sigortasında %50’si değerlendirilir. Tüm claim’ler ücretin %15’i aylık sınırını ve yıllık brüt asgari ücret sınırını paylaşır. Yıllık tüketim stateless sözleşmede `prior_state.cumulative_insurance_pension_deduction_before_period` ile çağırandan alınır ve `next_state` içinde döndürülür. İşveren özel sağlık/BES ödemeleri aynı havuzun SGK ve brütleştirme koordinasyonu tamamlanmadığı için bu ilk `.08` artımında açılmaz.
+
 Teşvik uygunluğu tek bir genel boolean ile sınırlı kalmamalıdır. Config, dış süreçte doğrulanması gereken normalize fact’leri `required_claim_facts` olarak boolean veya sınırlı enum türünde ilan edebilir. Çağıran sistem yalnız bu sonuçları claim içinde göndermeli; motor eksik, yanlış tipli, beklenen koşulu sağlamayan veya config dışı fact’i reddetmelidir. Uygunluğu kanıtlayan ham belgeler, kişi bilgileri ve serbest metin açıklamalar hesap motoruna taşınmamalıdır.
 
 ### 3.5 Nakit/ayni kazanç ve günlük istisna modeli
@@ -125,7 +127,7 @@ Aktif katalog temel ücret, brüt prim/ikramiye, çağıranın hesapladığı br
 
 Toplu taşıma kartı/bileti menfaati nakit yol veya servisle aynı varsayılmaz. GVK 23/10 ve 311 Seri No.lu Tebliğ koşulları sağlandığında 2026 için KDV hariç günlük 158 TL’ye kadar gelir vergisinden; buna karşılık gelen bordro kısmı damga vergisinden istisnadır. SGK yönünden yalnız toplu taşımaya özgülenmiş kart/bilet, nakit yol ödemesi değil ayni menfaat olarak modellenir. Günlük sınırı aşan kısım GİB açıklamasında net ücret kabul edilip brütleştirildiğinden mevcut brüt-girdi motoru bu kısmı yanlış varsaymak yerine reddeder.
 
-Özel sağlık ve BES için SGK istisnası iki ödemenin aylık toplamına uygulanan brüt asgari ücretin %30’udur. Gelir vergisinde işverenin ödediği özel sağlık primi önce net menfaat olarak brütleştirilir, şartları varsa ücret matrahından %15 aylık ve yıllık asgari ücret sınırıyla indirilebilir; BES katkısı ücret matrahından indirilemez ve işverenin ticari kazanç indirimiyle koordinasyon gerektirir. Bu ortak limitler ve yıllık durum mevcut satır istisnasına indirgenemediğinden `.06` paketinde bu iki kod bilinçli olarak açılmaz.
+Özel sağlık ve BES için işveren ödemelerindeki SGK istisnası iki ödemenin aylık toplamına uygulanan brüt asgari ücretin %30’udur. Gelir vergisinde işverenin ödediği özel sağlık primi önce net menfaat olarak brütleştirilir, şartları varsa ücret matrahından %15 aylık ve yıllık asgari ücret sınırıyla indirilebilir; BES katkısı ücret matrahından indirilemez ve işverenin ticari kazanç indirimiyle koordinasyon gerektirir. `.08`, aynı yıllık havuzun çalışan tarafından ödenen sigorta primi tarafını açmıştır; işveren ödemelerinin ortak SGK tavanı ve brütleştirme modeli tamamlanana kadar bu iki kazanç kodu kapalı kalır.
 
 Fazla çalışma kodu, 4857 m.41’deki %50 veya fazla sürelerle çalışmadaki %25 zam oranını motorun kendisinin seçtiği anlamına gelmez. Çağıran sistem çalışma türünü ve normal saat ücretini belirleyip zamlı saatlik brüt tutarı `amount`, saat sayısını `quantity` olarak gönderir. Puantajdan ücret türetme sonraki modüldür.
 
@@ -165,7 +167,8 @@ Kaynak emir/karar numarası gibi kişisel veya hassas bilgiler mümkünse motoru
 9. Çağıranın uygunluğu doğruladığı işveren SGK MYÖ primi indirimleri ve 06111 desteği.
 10. İşyeri toplamıyla dışarıda uzlaştırılıp personele tahsis edilen 2026 asgari ücret desteği.
 11. 4691/5746 ücret stopaj terkini, damga vergisi istisnası ve 5746/15746 SGK desteği.
-12. İsteğe bağlı kesinti modülü: icra/nafaka/avans/özel kesintiler.
+12. Çalışanın ödediği hayat/şahıs sigortası primlerinin doğrulanmış gelir vergisi matrah indirimi.
+13. İsteğe bağlı kesinti modülü: icra/nafaka/avans/özel kesintiler.
 
 4/b, 4/c/657, ev hizmetleri, denizcilik, basın, yabancı çalışan, emekli/SGDP ve toplu iş sözleşmesi profilleri ilk profilin içine gizlenmemeli; ayrı kural setleri olmalı.
 
@@ -174,7 +177,7 @@ Kaynak emir/karar numarası gibi kişisel veya hassas bilgiler mümkünse motoru
 ```json
 {
   "profile_id": "tr-private-4a",
-  "rule_set_version": "tr-2026.07",
+  "rule_set_version": "tr-2026.08",
   "period": "2026-07",
   "payment_date": "2026-07-31",
   "company": {
@@ -198,10 +201,12 @@ Kaynak emir/karar numarası gibi kişisel veya hassas bilgiler mümkünse motoru
       "quantity": 1
     }
   ],
+  "income_tax_deductions": [],
   "prior_state": {
     "as_of_period": "",
     "cumulative_income_tax_base_before_period": "0.00",
     "cumulative_minimum_wage_tax_base_before_period": "0.00",
+    "cumulative_insurance_pension_deduction_before_period": "0.00",
     "year": 2026
   },
   "incentives": [],
@@ -223,7 +228,7 @@ JSON sözleşmesinde `false`, boş string veya `"0.00"` hukuken ve hesap bakım�
 
 ```json
 {
-  "rule_set_version": "tr-2026.07",
+  "rule_set_version": "tr-2026.08",
   "rule_set_sha256": "<config artefakt SHA-256>",
   "gross_total": "33030.00",
   "earnings": [
@@ -407,7 +412,8 @@ Her kural testinde şunlar bulunmalı: kural kimliği, yürürlük dönemi, resm
 
 - Nakit/ayni yemek ve ulaşım ile günlük matrah istisnaları (toplu taşıma kartı/bileti dahil temel katalog tamamlandı).
 - Kazanç kodu bazlı doğrulanmış fact ve azami birim tutar sözleşmesi (tamamlandı).
-- Özel sağlık ve BES ortak SGK/vergi limitleri ile net menfaat brütleştirmesi (bekliyor).
+- Çalışanın ödediği özel sağlık/hayat/şahıs sigortası primlerinin GV indirimi, %100/%50 uygun oranları ve ortak %15/yıllık sınır durumu (tamamlandı).
+- İşveren özel sağlık ve BES ödemelerinde ortak %30 SGK tavanı, gelir vergisi/BES tahsisi ve net menfaat brütleştirmesi (bekliyor).
 - Fazla çalışma brüt kazanç kodu (tamamlandı); puantajdan zamlı ücret türetme, izin, eksik gün ve saatlik/aylık ücret (bekliyor).
 - İkramiye/prim kodu (tamamlandı); geriye dönük ödeme ve ilgili dönem davranışı (bekliyor).
 - Emekli/SGDP ve özel sigortalılık profilleri.
@@ -485,7 +491,7 @@ Verilmiş ürün kararları:
 
 Açık konular:
 
-1. Özel sağlık ve BES için ortak SGK tavanı, gelir vergisi yıllık durum alanı ve net menfaat brütleştirmesinin veri sözleşmesi.
+1. İşveren özel sağlık ve BES ödemeleri için ortak SGK tavanı, gelir vergisi/BES tahsisi ve net menfaat brütleştirmesinin veri sözleşmesi; çalışan primi yıllık durum alanı `.08` ile tamamlandı.
 2. Yeni config sürümleri için muhasebeci/hukuk onayı, yayınlama ve rollback süreci.
 3. Çekirdek Faz 2 kataloğu dışında sıradaki SGK teşvik kodunun iş ihtiyacına göre seçilmesi.
 4. JSON hesap sonucundan sonra önceliklendirilecek ilk dış çıktı/adapter.

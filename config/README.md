@@ -11,6 +11,8 @@ Servis config yüklenirken dosyanın tam byte içeriğinden SHA-256 üretir. Bu 
 | `parameters` | Asgari ücret, SGK alt/üst sınırı, çalışan/işveren oranları, damga vergisi | Muhasebeci + resmi kaynak kontrolü |
 | `rule_refs` | Motorun ürettiği ana hesap kalemlerinin kural ve kaynak kimlikleri | Muhasebeci/uyum |
 | `earning_types` | Kazanç kodu, miktar birimi, nakit/ayni niteliği, SGK/GV/damga matrah davranışı ve işveren maliyeti | Muhasebeci/uyum |
+| `income_tax_deduction_limits` | Çalışan sigorta primi ve ileride işveren BES tarafından paylaşılacak aylık/yıllık gelir vergisi indirim sınırları | Muhasebeci + GİB |
+| `income_tax_deductions` | Çalışanın ödediği sigorta primi türleri, uygun oranları ve zorunlu doğrulama fact’leri | Muhasebeci/uyum |
 | `incentives` | Açıkça talep edilebilen, dönem ve işyeri koşulu tanımlı indirimler | Muhasebeci/uyum |
 | `wage_tax_incentives` | 4691/5746 ücret stopaj terkini, damga vergisi istisnası, 40 kat sınırı ve nitelik oranları | Muhasebeci/uyum |
 | `employer_supports` | İşyeri düzeyinde doğrulanıp personel hesabına tahsis edilen destek kredileri | Muhasebeci/uyum |
@@ -19,7 +21,7 @@ Servis config yüklenirken dosyanın tam byte içeriğinden SHA-256 üretir. Bu 
 
 ## Aktif 2026 paketi
 
-`tr-2026.01.json` değiştirilmeyen ilk pakettir ve iki MYÖ indirimini içerir. `tr-2026.02.json` bunları koruyup 06111’i, `tr-2026.03.json` 2026 asgari ücret desteğini, `tr-2026.04.json` günlük/saatlik kazanç ve matrah istisnası modelini, `tr-2026.05.json` kazanç fact sözleşmesi ile toplu taşıma kartını, `tr-2026.06.json` tarih dilimli yemek istisnasını ekler. Aktif `tr-2026.07.json`, 4691/5746 ücret vergi rejimleri ile 5746/15746 SGK desteğini açar.
+`tr-2026.01.json` değiştirilmeyen ilk pakettir ve iki MYÖ indirimini içerir. `tr-2026.02.json` bunları koruyup 06111’i, `tr-2026.03.json` 2026 asgari ücret desteğini, `tr-2026.04.json` günlük/saatlik kazanç ve matrah istisnası modelini, `tr-2026.05.json` kazanç fact sözleşmesi ile toplu taşıma kartını, `tr-2026.06.json` tarih dilimli yemek istisnasını, `tr-2026.07.json` ise 4691/5746 ücret vergi rejimleri ile 5746/15746 SGK desteğini açar. Aktif `tr-2026.08.json`, çalışanın ödediği özel sağlık/hayat/şahıs sigortası primlerinin gelir vergisi matrahından indirimini ve ortak yıllık durumunu ekler.
 
 ### Kazanç kataloğu
 
@@ -45,7 +47,21 @@ Config’te `dated_per_unit_exemption`, config yürürlük aralığını boşluk
 
 `transport_card_in_kind`, işveren servis sağlamıyorsa, fiilen çalışılan günlerde yalnız toplu taşıma kullanımına sınırlandırılmış ve belgelendirilmiş kart/bilet menfaatini kabul eder. `amount` indirilebilir KDV hariç günlük değerdir ve 158 TL’yi aşamaz; gerekli dört boolean fact `/v1/capabilities` üzerinden keşfedilir. Gelir vergisinden istisna edilen kısım damga vergisinden de istisnadır. Dayanaklar [GİB 311 Seri No.lu Tebliğ](https://www.gib.gov.tr/mevzuat/kanun/433/teblig/6679), [GİB ulaşım kartı damga vergisi özelgesi](https://gib.gov.tr/mevzuat/kanun/438/ozelge/34273), [GİB 2026 ücret geliri sayfası](https://www.gib.gov.tr/vergi-konulari/1_bireysel/11_ucret_geliri/11) ve SGK’nın ayni yardım açıklamasıdır.
 
-Günlük sınırı aşan kart/bilet kısmı net ücret kabul edilip brütleştirme gerektirdiğinden bu kod sınır üstü tutarı reddeder. Özel sağlık ve BES ise SGK’da birlikte kullanılan aylık asgari ücretin %30’u tavanına, gelir vergisinde %15 aylık/yıllık sınıra ve farklı brütleştirme davranışlarına sahiptir; ortak limit modeli tamamlanmadan bağımsız kazanç kodları olarak açılmaz.
+Günlük sınırı aşan kart/bilet kısmı net ücret kabul edilip brütleştirme gerektirdiğinden bu kod sınır üstü tutarı reddeder. İşverenin ödediği özel sağlık primi ve BES katkısı SGK’da birlikte kullanılan aylık asgari ücretin %30’u tavanına ve farklı brütleştirme/vergi davranışlarına sahiptir; bu işveren kazanç kodları koordinasyon tamamlanmadan açılmaz.
+
+### Çalışan sigorta primi gelir vergisi indirimi
+
+`.08` paketi çalışanın ödediği primler için üç config kodu ilan eder:
+
+| Kod | Gelir vergisi indirimine uygun prim oranı |
+|---|---:|
+| `employee_private_health_insurance` | %100 |
+| `employee_life_insurance_savings` | %50 |
+| `employee_personal_insurance_other` | %100 |
+
+Uygun tutarların toplamı aynı bordroda vergiye tabi brüt ücretin %15’iyle, yıl genelinde `33.030 × 12 = 396.360 TL` ile ve kalan gelir vergisi matrahıyla sınırlıdır. Aylık ve yıllık sınırlar `income_tax_deduction_limits` içinde sürümlenir; kod oranları motor içine gömülmez. Çağıran sistem sigortalının ilişkisinin uygunluğunu, sigortacının Türkiye’de yerleşik olduğunu, primin ilgili bordro ayına ait ve dönem sonuna kadar ödenmiş olduğunu, ödeme belgesinin doğrulanıp ilgili dönemde ibraz edildiğini ve mükerrer indirim bulunmadığını `facts` üzerinden doğrular.
+
+`prior_state.cumulative_insurance_pension_deduction_before_period`, çalışan sigorta primi ve ileride eklenecek işveren BES koordinasyonunun paylaştığı yıllık tüketim alanıdır. `.08` JSON çağrılarında başlangıçta sıfır olsa bile zorunludur; motor sonucu `next_state` içinde geri döndürür. İstek sırasındaki claim’ler kalan ortak sınırı sırayla tüketir, her satırda uygulanan/uygulanamayan tutar görünür ve sınır aşımı uyarı üretir. Dayanak [GİB 2026 hayat/şahıs sigortası primleri rehberidir](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Ffileadmin%2Fbeyannamerehberi%2F2026%2F2026_hayatsahis_sigortaprim.pdf).
 
 ### Desteklenen işveren SGK indirim ve destekleri
 

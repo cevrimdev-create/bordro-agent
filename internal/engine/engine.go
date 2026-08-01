@@ -71,6 +71,7 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 			"Kümülatif gelir vergisi ve asgari ücret istisnası matrahları prior_state üzerinden alındı ve next_state olarak döndürüldü.",
 		},
 		Earnings:              []domain.EarningLineItem{},
+		IncomeTaxDeductions:   []domain.IncomeTaxDeductionLineItem{},
 		EmployerIncentives:    []domain.LineItem{},
 		EmployerTaxIncentives: []domain.WageTaxIncentiveLineItem{},
 		EmployerSupports:      []domain.EmployerSupportLineItem{},
@@ -208,6 +209,28 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 	}
 	if incomeTaxBase < 0 {
 		incomeTaxBase = 0
+	}
+	incomeTaxBaseBeforeDeductions := incomeTaxBase
+	incomeTaxDeductionTotal, currentCumulativeInsurancePensionDeduction, incomeTaxDeductionLines, err := e.calculateIncomeTaxDeductions(in, incomeTaxGross, incomeTaxBaseBeforeDeductions)
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	result.IncomeTaxDeductions = incomeTaxDeductionLines
+	for _, deduction := range incomeTaxDeductionLines {
+		if deduction.UnappliedAmount > 0 {
+			result.Warnings = append(result.Warnings, domain.Warning{
+				Code:    "income_tax_deduction_limited",
+				Message: "Sigorta primi indiriminin bir bölümü aylık, yıllık veya vergi matrahı sınırı nedeniyle uygulanamadı.",
+			})
+			break
+		}
+	}
+	incomeTaxBase, err = checkedSub(incomeTaxBase, incomeTaxDeductionTotal, "income_tax_deductions")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	if incomeTaxDeductionTotal > 0 {
+		result.Explanations = append(result.Explanations, "Çalışan tarafından ödenen doğrulanmış hayat/şahıs sigortası primleri ortak aylık ve yıllık sınırlar içinde gelir vergisi matrahından indirildi.")
 	}
 
 	priorTaxBase := in.PriorState.CumulativeIncomeTaxBaseBeforePeriod
@@ -505,21 +528,23 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 
 	result.GrossTotal = grossTotal
 	result.Bases = domain.Bases{
-		SGKRaw:                      rawSGKBase,
-		SGK:                         sgkBase,
-		IncomeTaxGross:              incomeTaxGross,
-		EmployeeSocialContributions: employeeSocialContributions,
-		IncomeTax:                   incomeTax,
-		IncomeTaxBase:               incomeTaxBase,
-		IncomeTaxBeforeExemption:    incomeTaxBeforeExemption,
-		IncomeTaxExemption:          incomeTaxExemption,
-		IncomeTaxWithholdingRelief:  incomeTaxWithholdingRelief,
-		IncomeTaxPayable:            incomeTaxPayable,
-		StampTaxGross:               stampTaxGross,
-		StampTaxExempt:              stampTaxExempt,
-		StampTaxIncentiveExempt:     stampTaxIncentiveExempt,
-		StampTaxBase:                stampTaxBase,
-		StampTax:                    stampTax,
+		SGKRaw:                        rawSGKBase,
+		SGK:                           sgkBase,
+		IncomeTaxGross:                incomeTaxGross,
+		EmployeeSocialContributions:   employeeSocialContributions,
+		IncomeTaxBaseBeforeDeductions: incomeTaxBaseBeforeDeductions,
+		IncomeTaxDeductions:           incomeTaxDeductionTotal,
+		IncomeTax:                     incomeTax,
+		IncomeTaxBase:                 incomeTaxBase,
+		IncomeTaxBeforeExemption:      incomeTaxBeforeExemption,
+		IncomeTaxExemption:            incomeTaxExemption,
+		IncomeTaxWithholdingRelief:    incomeTaxWithholdingRelief,
+		IncomeTaxPayable:              incomeTaxPayable,
+		StampTaxGross:                 stampTaxGross,
+		StampTaxExempt:                stampTaxExempt,
+		StampTaxIncentiveExempt:       stampTaxIncentiveExempt,
+		StampTaxBase:                  stampTaxBase,
+		StampTax:                      stampTax,
 	}
 	result.EmployeeDeductions = []domain.LineItem{
 		line("employee_sgk", "Çalışan SGK primi", employeeSGK, e.config.RuleRefs.EmployeeSGK),
@@ -568,6 +593,7 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		AsOfPeriod:                               in.Period,
 		CumulativeIncomeTaxBaseBeforePeriod:      currentCumulativeTaxBase,
 		CumulativeMinimumWageTaxBaseBeforePeriod: currentCumulativeMinimumWageTaxBase,
+		CumulativeInsurancePensionDeductionBeforePeriod: currentCumulativeInsurancePensionDeduction,
 	}
 
 	for _, ref := range []rules.RuleRef{
@@ -602,6 +628,15 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		for _, sourceID := range applied.Rule.AdditionalSourceIDs {
 			addTrace(&result, applied.Rule.RuleID, sourceID, e.config)
 		}
+	}
+	for _, deduction := range result.IncomeTaxDeductions {
+		for _, sourceID := range deduction.SourceIDs {
+			addTrace(&result, deduction.RuleID, sourceID, e.config)
+		}
+	}
+	if len(result.IncomeTaxDeductions) > 0 && e.config.IncomeTaxDeductionLimits != nil {
+		limits := e.config.IncomeTaxDeductionLimits
+		addTrace(&result, limits.RuleID, limits.SourceID, e.config)
 	}
 
 	return result, nil
@@ -752,6 +787,81 @@ func payrollMonthRange(period string) (time.Time, time.Time, error) {
 	return start, start.AddDate(0, 1, -1), nil
 }
 
+func (e *Engine) calculateIncomeTaxDeductions(in domain.CalculationInput, grossWage, taxBaseBeforeDeductions money.Money) (money.Money, money.Money, []domain.IncomeTaxDeductionLineItem, error) {
+	prior := in.PriorState.CumulativeInsurancePensionDeductionBeforePeriod
+	lines := make([]domain.IncomeTaxDeductionLineItem, 0, len(in.IncomeTaxDeductions))
+	if len(in.IncomeTaxDeductions) == 0 {
+		return 0, prior, lines, nil
+	}
+
+	limits := e.config.IncomeTaxDeductionLimits
+	monthlyLimit, err := checkedRate(limits.MonthlyGrossWageRate, grossWage, "income_tax_deductions")
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	annualLimit, err := checkedMulInt(e.config.Parameters.MonthlyGrossMinimumWage, limits.AnnualMinimumWageMultiplier, "prior_state.cumulative_insurance_pension_deduction_before_period")
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	annualRemaining, err := checkedSub(annualLimit, prior, "prior_state.cumulative_insurance_pension_deduction_before_period")
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	if annualRemaining < 0 {
+		annualRemaining = 0
+	}
+	available := money.Min(monthlyLimit, annualRemaining)
+	available = money.Min(available, taxBaseBeforeDeductions)
+
+	remaining := available
+	annualRemainingForLine := annualRemaining
+	var appliedTotal money.Money
+	for index, claim := range in.IncomeTaxDeductions {
+		rule, _ := e.config.IncomeTaxDeduction(claim.Code)
+		field := fmt.Sprintf("income_tax_deductions[%d].premium_amount", index)
+		eligibleAmount, err := checkedRate(rule.EligibleRate, claim.PremiumAmount, field)
+		if err != nil {
+			return 0, 0, nil, err
+		}
+		appliedAmount := money.Min(eligibleAmount, remaining)
+		unappliedAmount, err := checkedSub(eligibleAmount, appliedAmount, field)
+		if err != nil {
+			return 0, 0, nil, err
+		}
+		remaining, err = checkedSub(remaining, appliedAmount, field)
+		if err != nil {
+			return 0, 0, nil, err
+		}
+		appliedTotal, err = checkedAdd(appliedTotal, appliedAmount, field)
+		if err != nil {
+			return 0, 0, nil, err
+		}
+		lines = append(lines, domain.IncomeTaxDeductionLineItem{
+			Code:                       rule.Code,
+			Description:                rule.Description,
+			PremiumAmount:              claim.PremiumAmount,
+			EligibleRate:               rule.EligibleRate,
+			EligibleAmount:             eligibleAmount,
+			AppliedAmount:              appliedAmount,
+			UnappliedAmount:            unappliedAmount,
+			MonthlyGrossWageLimit:      monthlyLimit,
+			AnnualLimitRemainingBefore: annualRemainingForLine,
+			RuleID:                     rule.RuleID,
+			SourceIDs:                  rule.SourceIDs(),
+		})
+		annualRemainingForLine, err = checkedSub(annualRemainingForLine, appliedAmount, field)
+		if err != nil {
+			return 0, 0, nil, err
+		}
+	}
+
+	current, err := checkedAdd(prior, appliedTotal, "prior_state.cumulative_insurance_pension_deduction_before_period")
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	return appliedTotal, current, lines, nil
+}
+
 // CalculateBatch validates the complete workplace-period allocation before it
 // calculates any employee. A validation failure therefore never returns a
 // partially calculated batch.
@@ -859,6 +969,11 @@ func accumulateBatchTotals(totals *domain.BatchCalculationTotals, result domain.
 	}
 	for _, item := range result.EmployerSupports {
 		if err := add(&totals.EmployerSupportsTotal, item.Amount, "employer_supports_total"); err != nil {
+			return err
+		}
+	}
+	for _, item := range result.IncomeTaxDeductions {
+		if err := add(&totals.IncomeTaxDeductionsTotal, item.AppliedAmount, "income_tax_deductions_total"); err != nil {
 			return err
 		}
 	}
@@ -1018,6 +1133,20 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 	if in.PriorState.CumulativeMinimumWageTaxBaseBeforePeriod < 0 {
 		add("invalid_amount", "prior_state.cumulative_minimum_wage_tax_base_before_period", "asgari ücret istisnası kümülatif matrahı negatif olamaz")
 	}
+	if in.PriorState.CumulativeInsurancePensionDeductionBeforePeriod < 0 {
+		add("invalid_amount", "prior_state.cumulative_insurance_pension_deduction_before_period", "sigorta/BES ortak kümülatif indirim tutarı negatif olamaz")
+	}
+	if len(e.config.IncomeTaxDeductions) > 0 {
+		if !in.HasExplicitInsurancePensionDeductionState() {
+			add("missing_required_fact", "prior_state.cumulative_insurance_pension_deduction_before_period", "sigorta/BES yıllık ortak limiti için alan JSON isteğinde açıkça gönderilmelidir")
+		}
+		if limits := e.config.IncomeTaxDeductionLimits; limits != nil {
+			annualLimit, limitErr := e.config.Parameters.MonthlyGrossMinimumWage.MulIntChecked(limits.AnnualMinimumWageMultiplier)
+			if limitErr == nil && in.PriorState.CumulativeInsurancePensionDeductionBeforePeriod > annualLimit {
+				add("state_exceeds_annual_limit", "prior_state.cumulative_insurance_pension_deduction_before_period", "sigorta/BES kümülatif indirim tutarı config yıllık sınırını aşamaz")
+			}
+		}
+	}
 	if in.PriorState.AsOfPeriod != "" {
 		asOf, err := time.Parse("2006-01", in.PriorState.AsOfPeriod)
 		if err != nil {
@@ -1069,6 +1198,32 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 	}
 	if hasEmploymentStart && hasEmploymentEnd && employmentEnd.Before(employmentStart) {
 		add("invalid_date_range", "employee.employment_end", "employment_end employment_start tarihinden önce olamaz")
+	}
+
+	for index, claim := range in.IncomeTaxDeductions {
+		field := fmt.Sprintf("income_tax_deductions[%d]", index)
+		if claim.Code == "" {
+			add("missing_required_fact", field+".code", "gelir vergisi indirimi kodu zorunludur")
+			continue
+		}
+		rule, exists := e.config.IncomeTaxDeduction(claim.Code)
+		if !exists {
+			add("unknown_income_tax_deduction_code", field+".code", "gelir vergisi indirimi kodu config içinde tanımlı değil")
+			continue
+		}
+		if !claim.EligibilityConfirmed {
+			add("income_tax_deduction_not_confirmed", field+".eligibility_confirmed", "sigorta primi indirimi uygunluğu çağıran sistem tarafından doğrulanmalıdır")
+		}
+		if claim.PremiumAmount <= 0 {
+			add("invalid_amount", field+".premium_amount", "ödenmiş sigorta primi pozitif olmalıdır")
+		}
+		if periodErr == nil && !rulePeriodSupported(rule.ValidFrom, rule.ValidTo, in.Period) {
+			add("income_tax_deduction_not_valid_for_period", field+".code", "gelir vergisi indirimi hesaplanan period için yürürlükte değil")
+		}
+		validateIncomeTaxDeductionClaimFacts(claim, rule, field, add)
+	}
+	if len(in.IncomeTaxDeductions) > 0 && len(in.WageTaxIncentives) > 0 {
+		add("unsupported_tax_relief_combination", "income_tax_deductions", "sigorta primi indirimi ile 4691/5746 stopaj terkini aynı hesapta koordinasyon kuralı yayınlanana kadar birlikte kullanılamaz")
 	}
 
 	seenIncentiveGroups := make(map[string]string, len(in.Incentives))
@@ -1329,6 +1484,15 @@ func validateIncentiveClaimFacts(claim domain.IncentiveClaim, incentive rules.In
 		invalidType: "invalid_incentive_fact_type",
 		unsatisfied: "incentive_fact_not_satisfied",
 		unknown:     "unknown_incentive_fact",
+	})
+}
+
+func validateIncomeTaxDeductionClaimFacts(claim domain.IncomeTaxDeductionClaim, deduction rules.IncomeTaxDeductionRule, field string, add func(string, string, string)) {
+	validateClaimFacts(claim.Facts, deduction.RequiredClaimFacts, field, add, claimFactIssueCodes{
+		missing:     "missing_income_tax_deduction_fact",
+		invalidType: "invalid_income_tax_deduction_fact_type",
+		unsatisfied: "income_tax_deduction_fact_not_satisfied",
+		unknown:     "unknown_income_tax_deduction_fact",
 	})
 }
 
