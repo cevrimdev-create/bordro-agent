@@ -1,0 +1,69 @@
+package api
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestOpenAPIContractIsValidJSONAndListsRoutes(t *testing.T) {
+	path := filepath.Join("..", "..", "api", "openapi.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read OpenAPI contract: %v", err)
+	}
+	var document struct {
+		OpenAPI string `json:"openapi"`
+		Info    struct {
+			Version string `json:"version"`
+		} `json:"info"`
+		Paths      map[string]json.RawMessage `json:"paths"`
+		Components struct {
+			Schemas map[string]json.RawMessage `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(data, &document); err != nil {
+		t.Fatalf("decode OpenAPI contract: %v", err)
+	}
+	if document.OpenAPI != "3.1.0" || document.Info.Version != "0.3.0" {
+		t.Fatalf("unexpected OpenAPI identity: version=%q api=%q", document.OpenAPI, document.Info.Version)
+	}
+	for _, route := range []string{"/healthz", "/v1/capabilities", "/v1/calculate"} {
+		if _, exists := document.Paths[route]; !exists {
+			t.Errorf("OpenAPI contract is missing route %s", route)
+		}
+	}
+	for _, schema := range []string{"CalculationInput", "CalculationResult", "CapabilitiesResponse", "ErrorResponse"} {
+		if _, exists := document.Components.Schemas[schema]; !exists {
+			t.Errorf("OpenAPI contract is missing schema %s", schema)
+		}
+	}
+
+	var raw any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("decode OpenAPI reference tree: %v", err)
+	}
+	var checkReferences func(any)
+	checkReferences = func(value any) {
+		switch typed := value.(type) {
+		case map[string]any:
+			if reference, ok := typed["$ref"].(string); ok {
+				const prefix = "#/components/schemas/"
+				if len(reference) <= len(prefix) || reference[:len(prefix)] != prefix {
+					t.Errorf("unsupported OpenAPI reference %q", reference)
+				} else if _, exists := document.Components.Schemas[reference[len(prefix):]]; !exists {
+					t.Errorf("OpenAPI reference %q points to a missing schema", reference)
+				}
+			}
+			for _, child := range typed {
+				checkReferences(child)
+			}
+		case []any:
+			for _, child := range typed {
+				checkReferences(child)
+			}
+		}
+	}
+	checkReferences(raw)
+}

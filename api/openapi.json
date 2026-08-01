@@ -1,0 +1,914 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Bordro Agent API",
+    "version": "0.3.0",
+    "description": "Stateless, config-driven Türkiye payroll calculation API. The current service has no built-in authentication and must be placed behind a trusted gateway before public deployment."
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Return service and loaded rule-set health",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/capabilities": {
+      "get": {
+        "operationId": "getCapabilities",
+        "summary": "Describe the loaded rule-set contract",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilitiesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/calculate": {
+      "post": {
+        "operationId": "calculatePayroll",
+        "summary": "Calculate one employee payroll period",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalculationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalculationResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed or non-singular JSON body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input or claim validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected calculation failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Money": {
+        "type": "string",
+        "pattern": "^-?[0-9]+\\.[0-9]{2}$",
+        "examples": [
+          "33030.00"
+        ]
+      },
+      "ClaimFactValue": {
+        "oneOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "CompanyFacts": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "manufacturing"
+        ],
+        "properties": {
+          "sector": {
+            "type": "string"
+          },
+          "manufacturing": {
+            "type": "boolean"
+          },
+          "technology_development_zone": {
+            "type": "boolean"
+          },
+          "research_design_center": {
+            "type": "boolean"
+          }
+        }
+      },
+      "EmployeeFacts": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "opaque_id",
+          "insurance_profile",
+          "days",
+          "retired_or_sgdp"
+        ],
+        "properties": {
+          "opaque_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "insurance_profile": {
+            "type": "string",
+            "enum": [
+              "4a"
+            ]
+          },
+          "employment_start": {
+            "type": "string",
+            "format": "date"
+          },
+          "employment_end": {
+            "type": "string",
+            "format": "date"
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "hours": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "retired_or_sgdp": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Earning": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "amount",
+          "quantity"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "IncentiveClaim": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "eligibility_confirmed"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "eligibility_confirmed": {
+            "type": "boolean"
+          },
+          "facts": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ClaimFactValue"
+            }
+          }
+        }
+      },
+      "EmployerSupportClaim": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "eligibility_confirmed",
+          "allocated_eligible_premium_days"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "eligibility_confirmed": {
+            "type": "boolean"
+          },
+          "allocated_eligible_premium_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "facts": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ClaimFactValue"
+            }
+          }
+        }
+      },
+      "PriorState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "year",
+          "as_of_period",
+          "cumulative_income_tax_base_before_period",
+          "cumulative_minimum_wage_tax_base_before_period"
+        ],
+        "properties": {
+          "year": {
+            "type": "integer",
+            "minimum": 2000
+          },
+          "as_of_period": {
+            "type": "string",
+            "pattern": "^$|^[0-9]{4}-(0[1-9]|1[0-2])$"
+          },
+          "cumulative_income_tax_base_before_period": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "cumulative_minimum_wage_tax_base_before_period": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
+      "CalculationInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "profile_id",
+          "rule_set_version",
+          "period",
+          "payment_date",
+          "company",
+          "employee",
+          "earnings",
+          "prior_state"
+        ],
+        "properties": {
+          "profile_id": {
+            "type": "string",
+            "examples": [
+              "tr-private-4a"
+            ]
+          },
+          "rule_set_version": {
+            "type": "string",
+            "examples": [
+              "tr-2026.03"
+            ]
+          },
+          "period": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          },
+          "payment_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "company": {
+            "$ref": "#/components/schemas/CompanyFacts"
+          },
+          "employee": {
+            "$ref": "#/components/schemas/EmployeeFacts"
+          },
+          "earnings": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/Earning"
+            }
+          },
+          "incentives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncentiveClaim"
+            },
+            "default": []
+          },
+          "employer_supports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployerSupportClaim"
+            },
+            "default": []
+          },
+          "prior_state": {
+            "$ref": "#/components/schemas/PriorState"
+          }
+        }
+      },
+      "LineItem": {
+        "type": "object",
+        "required": [
+          "code",
+          "description",
+          "amount",
+          "rule_id",
+          "source_id"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        }
+      },
+      "EmployerSupportLineItem": {
+        "type": "object",
+        "required": [
+          "code",
+          "description",
+          "allocated_eligible_premium_days",
+          "unit_amount",
+          "amount",
+          "rule_id",
+          "source_id"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "allocated_eligible_premium_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "unit_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        }
+      },
+      "Bases": {
+        "type": "object",
+        "required": [
+          "sgk_raw",
+          "sgk",
+          "income_tax_gross",
+          "employee_social_contributions",
+          "income_tax",
+          "income_tax_base",
+          "income_tax_before_exemption",
+          "income_tax_exemption",
+          "stamp_tax_gross",
+          "stamp_tax_exempt",
+          "stamp_tax_base",
+          "stamp_tax"
+        ],
+        "properties": {
+          "sgk_raw": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "sgk": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "income_tax_gross": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "employee_social_contributions": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "income_tax": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "income_tax_base": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "income_tax_before_exemption": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "income_tax_exemption": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "stamp_tax_gross": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "stamp_tax_exempt": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "stamp_tax_base": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "stamp_tax": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
+      "Warning": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "RuleTrace": {
+        "type": "object",
+        "required": [
+          "rule_id",
+          "source_id",
+          "source_url"
+        ],
+        "properties": {
+          "rule_id": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "source_url": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "CalculationResult": {
+        "type": "object",
+        "required": [
+          "profile_id",
+          "rule_set_version",
+          "rule_set_sha256",
+          "period",
+          "employee_id",
+          "gross_total",
+          "bases",
+          "employee_deductions",
+          "employer_costs",
+          "employer_incentives",
+          "employer_supports",
+          "taxes",
+          "net_pay",
+          "next_state",
+          "explanations",
+          "warnings",
+          "rule_trace"
+        ],
+        "properties": {
+          "profile_id": {
+            "type": "string"
+          },
+          "rule_set_version": {
+            "type": "string"
+          },
+          "rule_set_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "period": {
+            "type": "string"
+          },
+          "employee_id": {
+            "type": "string"
+          },
+          "gross_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "bases": {
+            "$ref": "#/components/schemas/Bases"
+          },
+          "employee_deductions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineItem"
+            }
+          },
+          "employer_costs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineItem"
+            }
+          },
+          "employer_incentives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineItem"
+            }
+          },
+          "employer_supports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployerSupportLineItem"
+            }
+          },
+          "taxes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineItem"
+            }
+          },
+          "net_pay": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "next_state": {
+            "$ref": "#/components/schemas/PriorState"
+          },
+          "explanations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Warning"
+            }
+          },
+          "rule_trace": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleTrace"
+            }
+          }
+        }
+      },
+      "ClaimFactCapability": {
+        "type": "object",
+        "required": [
+          "code",
+          "type"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "boolean",
+              "enum"
+            ]
+          },
+          "expected_boolean": {
+            "type": "boolean"
+          },
+          "allowed_values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "EarningCapability": {
+        "type": "object",
+        "required": [
+          "code",
+          "description"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "IncentiveCapability": {
+        "type": "object",
+        "required": [
+          "code",
+          "description",
+          "kind",
+          "applies_to",
+          "valid_from",
+          "valid_to",
+          "requires_manufacturing",
+          "required_claim_facts",
+          "rule_id",
+          "source_ids"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "applies_to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rate": {
+            "type": "string"
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "valid_to": {
+            "type": "string",
+            "format": "date"
+          },
+          "requires_manufacturing": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "required_claim_facts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClaimFactCapability"
+            }
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "source_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "EmployerSupportCapability": {
+        "type": "object",
+        "required": [
+          "code",
+          "description",
+          "kind",
+          "unit",
+          "unit_amount",
+          "valid_from",
+          "valid_to",
+          "required_claim_facts",
+          "rule_id",
+          "source_ids"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "unit_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "valid_to": {
+            "type": "string",
+            "format": "date"
+          },
+          "required_claim_facts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClaimFactCapability"
+            }
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "source_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CapabilitiesResponse": {
+        "type": "object",
+        "required": [
+          "profile_id",
+          "rule_set_version",
+          "rule_set_sha256",
+          "valid_from",
+          "valid_to",
+          "currency",
+          "earning_types",
+          "incentives",
+          "employer_supports"
+        ],
+        "properties": {
+          "profile_id": {
+            "type": "string"
+          },
+          "rule_set_version": {
+            "type": "string"
+          },
+          "rule_set_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "valid_to": {
+            "type": "string",
+            "format": "date"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "TRY"
+            ]
+          },
+          "earning_types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EarningCapability"
+            }
+          },
+          "incentives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncentiveCapability"
+            }
+          },
+          "employer_supports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployerSupportCapability"
+            }
+          }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "profile_id",
+          "rule_set_version",
+          "rule_set_sha256"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "rule_set_version": {
+            "type": "string"
+          },
+          "rule_set_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      },
+      "ValidationIssue": {
+        "type": "object",
+        "required": [
+          "code",
+          "field",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "details": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ValidationIssue"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

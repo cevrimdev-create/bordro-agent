@@ -40,6 +40,8 @@ go run ./cmd/bordro-api -config config/tr-2026.03.json -addr :8080
 
 Servis `POST /v1/calculate`, `GET /v1/capabilities` ve `GET /healthz` endpoint’lerini açar.
 
+Makine-okunabilir HTTP sözleşmesi [`api/openapi.json`](api/openapi.json) içindedir. OpenAPI dosyası mevcut tek çalışan hesap endpoint’ini, capabilities/health yanıtlarını, strict request alanlarını ve hata modellerini tanımlar.
+
 ## Aktif kural paketini keşfetme
 
 ```bash
@@ -53,6 +55,8 @@ Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_
 Kök dizindeki `Dockerfile` ve `render.yaml`, Render Blueprint ile Docker tabanlı web servisi oluşturmak için hazırdır. GitHub repo bağlandıktan sonra Render’da **New > Blueprint** seçip repo’yu göstererek `render.yaml` dosyasını uygula. `healthCheckPath` `/healthz` olarak ayarlıdır ve kalıcı disk kullanılmaz.
 
 Render’ın verdiği `PORT` değişkeni servis tarafından otomatik kullanılır.
+
+Uygulama içinde henüz kimlik doğrulama middleware'i yoktur. Servis doğrudan internete açık çalıştırılmamalı; üretimde TLS, çağıran servis kimliği, yetkilendirme ve rate limiting sağlayan bir gateway/özel ağ arkasına alınmalıdır. Güvenlik sınırı ve seçenekler [`SECURITY.md`](SECURITY.md) içinde açıklanmıştır.
 
 ## Örnek istek
 
@@ -148,5 +152,7 @@ Config sürümleri değiştirilemez release artefaktları gibi ele alınmalıdı
 go test ./...
 go vet ./...
 ```
+
+`.github/workflows/ci.yml`, push ve pull request'lerde format, vet, normal test, race detector ve tüm `config/tr-*.json` paketlerinin doğrulamasını çalıştırır.
 
 İnternetten alınan 2026 resmi ve bağımsız hesap örneklerinin kalem bazlı karşılaştırmaları [`BENCHMARKS_2026.md`](BENCHMARKS_2026.md) ve `internal/engine/testdata/benchmarks_2026.json` içindedir. Testler çalışma sırasında dış sitelere bağlanmaz; bağımsız hesaplayıcıların 0,01 TL’ye kadar bilinen yuvarlama farkı yalnızca fixture’da belirtilen gözlemlerde kabul edilir.
