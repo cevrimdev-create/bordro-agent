@@ -2,6 +2,14 @@
 
 Stateless, config-driven Türkiye bordro hesaplama servisi.
 
+## Ürün sözleşmesi
+
+- Servis bir bordro kayıt sistemi değil, deterministik bir hesaplama motorudur.
+- Çalışan, işyeri ve dönem verileri çağıran sistemden gelir; servis bunları veritabanında veya kalıcı dosyada saklamaz.
+- Mevzuata bağlı oran, sınır, kazanç sınıflandırması ve desteklenen teşvikler muhasebecinin yönettiği, sürümlü config paketlerinde tanımlanır. Bunlar mümkün olduğunca uygulama koduna gömülmez.
+- Çağıran sistem dönem verisini ve gerekiyorsa önceki kümülatif durumu gönderir. Motor hesap sonucunu, matrah ve kesinti kırılımlarını, açıklamaları, uyarıları, kural izini ve bir sonraki dönem durumunu döndürür.
+- Teşvik uygunluğu veya bordro dışı hukuki gerçekler motor tarafından tahmin edilmez; yalnızca dış süreçte doğrulanmış girdiler hesaplanır.
+
 İlk sürüm yalnızca özel sektör `4/a` çalışanı için aylık brüt ücret hesabını destekler:
 
 - çalışan SGK ve işsizlik sigortası primleri;
@@ -10,26 +18,35 @@ Stateless, config-driven Türkiye bordro hesaplama servisi.
 - damga vergisi ve asgari ücret damga vergisi istisnası;
 - prime esas kazanç alt/üst sınırları;
 - dışarıdan alınan kümülatif gelir vergisi ve asgari ücret istisnası durumu (`prior_state`);
-- çağıranın uygunluğunu doğruladığı 2026 işveren SGK 2/5 puan indirimleri;
+- çağıranın uygunluğunu doğruladığı 2026 işveren SGK 2/5 puan indirimleri ve 4447 Geçici 10 kapsamındaki 06111 desteği;
+- çağıranın işyeri toplamıyla uzlaştırıp personele tahsis ettiği uygun prim günleri üzerinden 2026 asgari ücret desteği;
 - açıklamalı sonuç, uyarılar ve kural izi.
 
-Asgari ücret desteği, diğer istihdam teşvikleri, icra/nafaka, emekli/SGDP, çoklu işveren, geriye dönük ödeme, PDF ve MUPHB çıktısı bu sürümde uygulanmaz. Desteklenen işveren indirimleri ve muhasebeci config kullanım kuralları [`config/README.md`](config/README.md) içindedir.
+06111 dışındaki istihdam teşvikleri, icra/nafaka, emekli/SGDP, çoklu işveren, geriye dönük ödeme, PDF ve MUPHB çıktısı bu sürümde uygulanmaz. Desteklenen işveren indirim/destekleri ve muhasebeci config kullanım kuralları [`config/README.md`](config/README.md) içindedir.
 
 ## Çalıştırma
 
 Önce config’i doğrula:
 
 ```bash
-go run ./cmd/bordro-api -config config/tr-2026.01.json -validate-config
+go run ./cmd/bordro-api -config config/tr-2026.03.json -validate-config
 ```
 
 API’yi başlat:
 
 ```bash
-go run ./cmd/bordro-api -config config/tr-2026.01.json -addr :8080
+go run ./cmd/bordro-api -config config/tr-2026.03.json -addr :8080
 ```
 
-Servis `POST /v1/calculate` ve `GET /healthz` endpoint’lerini açar.
+Servis `POST /v1/calculate`, `GET /v1/capabilities` ve `GET /healthz` endpoint’lerini açar.
+
+## Aktif kural paketini keşfetme
+
+```bash
+curl -sS http://localhost:8080/v1/capabilities
+```
+
+Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Teşviklerde hedef işveren prim bileşenleri `applies_to`, gerekli doğrulanmış uygunluk girdileri `required_claim_facts`, kural/kaynak kimlikleri ise `rule_id` ve `source_ids` içinde gösterilir. Sabit puan indirimlerinde `rate` bulunur; kalan bakiye desteğinde oran alanı dönmez. İşyeri bazlı krediler `employer_supports` altında birim ve `unit_amount` bilgisiyle ilan edilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
 
 ## Render deploy
 
@@ -44,11 +61,12 @@ curl -sS http://localhost:8080/v1/calculate \
   -H 'Content-Type: application/json' \
   -d '{
     "profile_id": "tr-private-4a",
-    "rule_set_version": "tr-2026.01",
+    "rule_set_version": "tr-2026.03",
     "period": "2026-07",
     "payment_date": "2026-07-31",
     "company": {
-      "sector": "other"
+      "sector": "other",
+      "manufacturing": false
     },
     "employee": {
       "opaque_id": "employee-123",
@@ -75,6 +93,8 @@ curl -sS http://localhost:8080/v1/calculate \
 
 `earnings` içinde vergi veya SGK bayrağı gönderilmez. Bu sınıflandırmayı muhasebecinin yönettiği config içindeki `earning_types` belirler. Kullanıcı yalnızca tutar ve miktar gibi dönem verisini gönderir. `amount`, ilgili bordro dönemi için brüt tutardır; `quantity` ile çarpılır. Örneğin 40.000 TL temel ücret ve iki adet 5.000 TL brüt prim, dönem brütünü 50.000 TL yapar.
 
+JSON çağrılarında hukuki veya hesap durumunu belirleyen sıfır değerli alanlar açıkça gönderilmelidir. Örneğin `company.manufacturing: false`, `employee.retired_or_sgdp: false`, `prior_state.as_of_period: ""` ve başlangıç kümülatif matrahları istekten çıkarılırsa motor bunları varsaymaz; `missing_required_fact` hatası döndürür. Aynı şekilde sıfır tutarlı bir kazanç gönderilecekse `amount: "0.00"` açıkça bulunmalıdır.
+
 İlk profilde `employee.days`, çağıran sistemin hesaplayıp gönderdiği kesin SGK gün sayısıdır. Servis bu sayıyı SGK alt/üst sınırı ve asgari ücret istisnası için kullanır; aylık sözleşme ücretinden otomatik gün hesabı veya işe giriş/çıkış tarihinden otomatik bordro tutarı üretmez. `employment_start`, `employment_end` ve `hours` alanları biçim/tutarlılık kontrolünden geçer; puantajdan gün türetme ayrı bir kapsamdır.
 
 İşveren indirimi kullanılacaksa request’e yalnızca uygunluğu dış süreçte doğrulanmış claim gönderilir:
@@ -88,13 +108,39 @@ curl -sS http://localhost:8080/v1/calculate \
 ]
 ```
 
-İndirim uygulanırsa sonuçta ayrı bir `employer_incentives` listesi oluşur. İndirimli gerçek işveren MYÖ primi `employer_costs` içindeki `employer_long_term` kalemidir. Claim gönderilmezse işveren teşviki uygulanmaz ve sonuç uyarı döndürür.
+Teşvik uygulanırsa sonuçta her fayda ayrı bir `employer_incentives` kalemi olur; indirim sonrası gerçek primler `employer_costs` kırılımında görünür. `sgk_06111` seçilecekse config’in capabilities yanıtında ilan ettiği on bir doğrulanmış fact de claim içinde gönderilmelidir. Motor uygunluğu araştırmaz ve ham belge saklamaz. Claim gönderilmezse işveren teşviki uygulanmaz ve sonuç uyarı döndürür.
+
+2026 asgari ücret desteği işyeri düzeyinde belirlenen toplam uygun prim gününden bu personel hesabına tahsis edilen günlerle istenir:
+
+```json
+"employer_supports": [
+  {
+    "code": "minimum_wage_support_2026",
+    "eligibility_confirmed": true,
+    "allocated_eligible_premium_days": 30,
+    "facts": {
+      "eligibility_basis": "existing_standard_1300",
+      "allocated_days_reconciled_with_workplace_total": true,
+      "not_5335_public_entity": true,
+      "declaration_submitted_on_time": true,
+      "premiums_paid_on_time": true,
+      "sgk_debt_status": "clear",
+      "minimum_employee_count_condition_satisfied": true,
+      "no_unregistered_employment_finding": true,
+      "no_fake_insured_finding": true,
+      "earnings_understatement_status": "none"
+    }
+  }
+]
+```
+
+Motor `allocated_eligible_premium_days × 42,33 TL` hesaplar, desteği `employer_supports` kırılımında gösterir ve işveren toplam maliyetinden düşer. Tahsis edilen gün 1 ile `employee.days` arasında olmalıdır. Motor 2025 aynı ay eşiğini, işyeri çalışan tabanını veya işyeri toplam uygun gününü personel maaşından türetmez; bunların uzlaştırılması çağıran sistemin sorumluluğudur.
 
 ## Stateless sınırı
 
 Servis config’i bellekte okur; çalışan verisini, istek gövdesini veya `prior_state` değerini kalıcı olarak yazmaz. Kümülatif gelir vergisi matrahını ve asgari ücret istisnası matrahını saklama, sonraki çağrıda `prior_state` olarak geri gönderme görevi çağıran sisteme aittir. `as_of_period` dolu olan sonraki dönem isteklerinde iki kümülatif alan da gönderilmelidir.
 
-Config sürümleri değiştirilemez release artefaktları gibi ele alınmalıdır. Geçmiş bordroyu yeniden üretmek için çağıran sistem kullanılan config sürümünü, input’u ve sonucu kendi tarafında saklamalıdır.
+Config sürümleri değiştirilemez release artefaktları gibi ele alınmalıdır. Servis yüklenen dosyanın tam byte içeriğinden SHA-256 üretir ve bunu `rule_set_sha256` olarak health, capabilities ve hesap sonucunda döndürür. Geçmiş bordroyu yeniden üretmek için çağıran sistem kullanılan config sürümünü, `rule_set_sha256` değerini, input’u ve sonucu kendi tarafında saklamalıdır.
 
 ## Test
 

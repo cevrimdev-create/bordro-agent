@@ -1,17 +1,107 @@
 package domain
 
-import "github.com/cevrim/bordro-agent/internal/money"
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+
+	"github.com/cevrim/bordro-agent/internal/money"
+)
 
 type CalculationInput struct {
-	ProfileID      string           `json:"profile_id"`
-	RuleSetVersion string           `json:"rule_set_version"`
-	Period         string           `json:"period"`
-	PaymentDate    string           `json:"payment_date"`
-	Company        CompanyFacts     `json:"company"`
-	Employee       EmployeeFacts    `json:"employee"`
-	Earnings       []Earning        `json:"earnings"`
-	Incentives     []IncentiveClaim `json:"incentives"`
-	PriorState     PriorState       `json:"prior_state"`
+	ProfileID        string                 `json:"profile_id"`
+	RuleSetVersion   string                 `json:"rule_set_version"`
+	Period           string                 `json:"period"`
+	PaymentDate      string                 `json:"payment_date"`
+	Company          CompanyFacts           `json:"company"`
+	Employee         EmployeeFacts          `json:"employee"`
+	Earnings         []Earning              `json:"earnings"`
+	Incentives       []IncentiveClaim       `json:"incentives"`
+	EmployerSupports []EmployerSupportClaim `json:"employer_supports"`
+	PriorState       PriorState             `json:"prior_state"`
+	jsonPresence     *calculationInputJSONPresence
+}
+
+type calculationInputJSONPresence struct {
+	companyManufacturing    bool
+	employeeRetiredOrSGDP   bool
+	earningAmounts          []bool
+	priorAsOfPeriod         bool
+	priorIncomeTaxBase      bool
+	priorMinimumWageTaxBase bool
+}
+
+// UnmarshalJSON keeps the distinction between a field omitted by a JSON caller
+// and an explicit zero, false, or empty-string value. Programmatically-created
+// CalculationInput values already express their zero values explicitly and do
+// not need this transport-level presence metadata.
+func (in *CalculationInput) UnmarshalJSON(data []byte) error {
+	type inputWithoutMethods CalculationInput
+	var decoded inputWithoutMethods
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&decoded); err != nil {
+		return err
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		return fmt.Errorf("calculation input must contain one JSON object")
+	}
+
+	var raw struct {
+		Company    map[string]json.RawMessage   `json:"company"`
+		Employee   map[string]json.RawMessage   `json:"employee"`
+		Earnings   []map[string]json.RawMessage `json:"earnings"`
+		PriorState map[string]json.RawMessage   `json:"prior_state"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+
+	presence := &calculationInputJSONPresence{
+		earningAmounts: make([]bool, len(raw.Earnings)),
+	}
+	_, presence.companyManufacturing = raw.Company["manufacturing"]
+	_, presence.employeeRetiredOrSGDP = raw.Employee["retired_or_sgdp"]
+	for index, earning := range raw.Earnings {
+		_, presence.earningAmounts[index] = earning["amount"]
+	}
+	_, presence.priorAsOfPeriod = raw.PriorState["as_of_period"]
+	_, presence.priorIncomeTaxBase = raw.PriorState["cumulative_income_tax_base_before_period"]
+	_, presence.priorMinimumWageTaxBase = raw.PriorState["cumulative_minimum_wage_tax_base_before_period"]
+
+	*in = CalculationInput(decoded)
+	in.jsonPresence = presence
+	return nil
+}
+
+func (in CalculationInput) MissingRequiredJSONFields() []string {
+	if in.jsonPresence == nil {
+		return nil
+	}
+
+	missing := make([]string, 0, 6)
+	if !in.jsonPresence.companyManufacturing {
+		missing = append(missing, "company.manufacturing")
+	}
+	if !in.jsonPresence.employeeRetiredOrSGDP {
+		missing = append(missing, "employee.retired_or_sgdp")
+	}
+	for index, present := range in.jsonPresence.earningAmounts {
+		if !present {
+			missing = append(missing, fmt.Sprintf("earnings[%d].amount", index))
+		}
+	}
+	if !in.jsonPresence.priorAsOfPeriod {
+		missing = append(missing, "prior_state.as_of_period")
+	}
+	if !in.jsonPresence.priorIncomeTaxBase {
+		missing = append(missing, "prior_state.cumulative_income_tax_base_before_period")
+	}
+	if !in.jsonPresence.priorMinimumWageTaxBase {
+		missing = append(missing, "prior_state.cumulative_minimum_wage_tax_base_before_period")
+	}
+	return missing
 }
 
 type CompanyFacts struct {
@@ -40,8 +130,84 @@ type Earning struct {
 // IncentiveClaim is a caller-provided, already-reviewed eligibility claim.
 // The stateless engine does not discover or prove legal eligibility itself.
 type IncentiveClaim struct {
-	Code                 string `json:"code"`
-	EligibilityConfirmed bool   `json:"eligibility_confirmed"`
+	Code                 string                    `json:"code"`
+	EligibilityConfirmed bool                      `json:"eligibility_confirmed"`
+	Facts                map[string]ClaimFactValue `json:"facts,omitempty"`
+}
+
+// EmployerSupportClaim carries a caller-allocated portion of a workplace-level
+// support. The caller remains responsible for reconciling allocated days with
+// the workplace's legally eligible total before confirming the claim.
+type EmployerSupportClaim struct {
+	Code                         string                    `json:"code"`
+	EligibilityConfirmed         bool                      `json:"eligibility_confirmed"`
+	AllocatedEligiblePremiumDays int                       `json:"allocated_eligible_premium_days"`
+	Facts                        map[string]ClaimFactValue `json:"facts,omitempty"`
+}
+
+type ClaimFactKind string
+
+const (
+	ClaimFactBoolean ClaimFactKind = "boolean"
+	ClaimFactEnum    ClaimFactKind = "enum"
+)
+
+type ClaimFactValue struct {
+	kind         ClaimFactKind
+	booleanValue bool
+	enumValue    string
+}
+
+func BooleanClaimFact(value bool) ClaimFactValue {
+	return ClaimFactValue{kind: ClaimFactBoolean, booleanValue: value}
+}
+
+func EnumClaimFact(value string) ClaimFactValue {
+	return ClaimFactValue{kind: ClaimFactEnum, enumValue: value}
+}
+
+func (v ClaimFactValue) Kind() ClaimFactKind {
+	return v.kind
+}
+
+func (v ClaimFactValue) Boolean() (bool, bool) {
+	return v.booleanValue, v.kind == ClaimFactBoolean
+}
+
+func (v ClaimFactValue) Enum() (string, bool) {
+	return v.enumValue, v.kind == ClaimFactEnum
+}
+
+func (v ClaimFactValue) MarshalJSON() ([]byte, error) {
+	switch v.kind {
+	case ClaimFactBoolean:
+		return json.Marshal(v.booleanValue)
+	case ClaimFactEnum:
+		return json.Marshal(v.enumValue)
+	default:
+		return nil, fmt.Errorf("claim fact value has no supported type")
+	}
+}
+
+func (v *ClaimFactValue) UnmarshalJSON(data []byte) error {
+	data = bytes.TrimSpace(data)
+	if bytes.Equal(data, []byte("true")) || bytes.Equal(data, []byte("false")) {
+		var value bool
+		if err := json.Unmarshal(data, &value); err != nil {
+			return err
+		}
+		*v = BooleanClaimFact(value)
+		return nil
+	}
+	if len(data) > 0 && data[0] == '"' {
+		var value string
+		if err := json.Unmarshal(data, &value); err != nil {
+			return err
+		}
+		*v = EnumClaimFact(value)
+		return nil
+	}
+	return fmt.Errorf("claim fact value must be a boolean or string")
 }
 
 type PriorState struct {
@@ -52,21 +218,33 @@ type PriorState struct {
 }
 
 type CalculationResult struct {
-	ProfileID          string      `json:"profile_id"`
-	RuleSetVersion     string      `json:"rule_set_version"`
-	Period             string      `json:"period"`
-	EmployeeID         string      `json:"employee_id"`
-	GrossTotal         money.Money `json:"gross_total"`
-	Bases              Bases       `json:"bases"`
-	EmployeeDeductions []LineItem  `json:"employee_deductions"`
-	EmployerCosts      []LineItem  `json:"employer_costs"`
-	EmployerIncentives []LineItem  `json:"employer_incentives"`
-	Taxes              []LineItem  `json:"taxes"`
-	NetPay             money.Money `json:"net_pay"`
-	NextState          PriorState  `json:"next_state"`
-	Explanations       []string    `json:"explanations"`
-	Warnings           []Warning   `json:"warnings"`
-	RuleTrace          []RuleTrace `json:"rule_trace"`
+	ProfileID          string                    `json:"profile_id"`
+	RuleSetVersion     string                    `json:"rule_set_version"`
+	RuleSetSHA256      string                    `json:"rule_set_sha256"`
+	Period             string                    `json:"period"`
+	EmployeeID         string                    `json:"employee_id"`
+	GrossTotal         money.Money               `json:"gross_total"`
+	Bases              Bases                     `json:"bases"`
+	EmployeeDeductions []LineItem                `json:"employee_deductions"`
+	EmployerCosts      []LineItem                `json:"employer_costs"`
+	EmployerIncentives []LineItem                `json:"employer_incentives"`
+	EmployerSupports   []EmployerSupportLineItem `json:"employer_supports"`
+	Taxes              []LineItem                `json:"taxes"`
+	NetPay             money.Money               `json:"net_pay"`
+	NextState          PriorState                `json:"next_state"`
+	Explanations       []string                  `json:"explanations"`
+	Warnings           []Warning                 `json:"warnings"`
+	RuleTrace          []RuleTrace               `json:"rule_trace"`
+}
+
+type EmployerSupportLineItem struct {
+	Code                         string      `json:"code"`
+	Description                  string      `json:"description"`
+	AllocatedEligiblePremiumDays int         `json:"allocated_eligible_premium_days"`
+	UnitAmount                   money.Money `json:"unit_amount"`
+	Amount                       money.Money `json:"amount"`
+	RuleID                       string      `json:"rule_id"`
+	SourceID                     string      `json:"source_id"`
 }
 
 type Bases struct {

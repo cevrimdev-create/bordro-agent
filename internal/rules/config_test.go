@@ -1,0 +1,243 @@
+package rules
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/cevrim/bordro-agent/internal/money"
+)
+
+func TestLoadFileRejectsTrailingJSON(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
+	if err != nil {
+		t.Fatalf("read fixture config: %v", err)
+	}
+	data = append(data, []byte("\n{}\n")...)
+
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	if _, err := LoadFile(path); err == nil || !strings.Contains(err.Error(), "trailing data") {
+		t.Fatalf("got error %v, want trailing data error", err)
+	}
+}
+
+func TestLoadFileRecordsExactArtifactDigest(t *testing.T) {
+	sourcePath := filepath.Join("..", "..", "config", "tr-2026.01.json")
+	first, err := LoadFile(sourcePath)
+	if err != nil {
+		t.Fatalf("load first config: %v", err)
+	}
+	second, err := LoadFile(sourcePath)
+	if err != nil {
+		t.Fatalf("load second config: %v", err)
+	}
+	if len(first.ArtifactSHA256) != 64 || first.ArtifactSHA256 != second.ArtifactSHA256 {
+		t.Fatalf("unstable artifact digest: first=%q second=%q", first.ArtifactSHA256, second.ArtifactSHA256)
+	}
+
+	data, err := os.ReadFile(sourcePath)
+	if err != nil {
+		t.Fatalf("read fixture config: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
+		t.Fatalf("write modified config: %v", err)
+	}
+	modified, err := LoadFile(path)
+	if err != nil {
+		t.Fatalf("load modified config: %v", err)
+	}
+	if modified.ArtifactSHA256 == first.ArtifactSHA256 {
+		t.Fatal("exact artifact digest did not change after file content changed")
+	}
+}
+
+func TestValidateRejectsUnsafeParametersAndInvalidSourceDate(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
+	if err != nil {
+		t.Fatalf("load fixture config: %v", err)
+	}
+	config.Parameters.DailySGKBaseMaximum = money.Money(int64(^uint64(0) >> 1))
+	config.Sources[0].RetrievedAt = "01.08.2026"
+
+	err = config.Validate()
+	if err == nil {
+		t.Fatal("expected validation error")
+	}
+	for _, expected := range []string{
+		"daily_sgk_base_maximum is too large",
+		"retrieved_at must be YYYY-MM-DD",
+	} {
+		if !strings.Contains(err.Error(), expected) {
+			t.Errorf("validation error %q does not contain %q", err, expected)
+		}
+	}
+}
+
+func TestValidateAcceptsComponentTargetedEmployerIncentive(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
+	if err != nil {
+		t.Fatalf("load fixture config: %v", err)
+	}
+	config.Incentives = append(config.Incentives, componentIncentive(t, []string{
+		EmployerComponentHealth,
+		EmployerComponentShortTerm,
+	}, "0.01"))
+	if err := config.Validate(); err != nil {
+		t.Fatalf("validate component incentive: %v", err)
+	}
+}
+
+func TestValidateAcceptsRemainingBalanceCoverageWithoutRate(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
+	if err != nil {
+		t.Fatalf("load fixture config: %v", err)
+	}
+	config.Incentives = append(config.Incentives, IncentiveRule{
+		Code:                   "test_remaining_balance",
+		Description:            "Test amaçlı kalan prim bakiyesi desteği",
+		Kind:                   IncentiveKindEmployerRemainingBalanceCoverage,
+		AppliesTo:              []string{EmployerComponentLongTerm, EmployerComponentHealth},
+		ValidFrom:              "2026-01-01",
+		ValidTo:                "2026-12-31",
+		MutuallyExclusiveGroup: "test_remaining_balance",
+		RuleID:                 "test.incentive.remaining_balance",
+		SourceID:               "sgk-incentives-2026",
+	})
+	if err := config.Validate(); err != nil {
+		t.Fatalf("validate remaining balance coverage: %v", err)
+	}
+
+	rate, err := money.ParseRate("0.01")
+	if err != nil {
+		t.Fatalf("parse rate: %v", err)
+	}
+	config.Incentives[len(config.Incentives)-1].Rate = &rate
+	if err := config.Validate(); err == nil || !strings.Contains(err.Error(), "rate must be omitted") {
+		t.Fatalf("got error %v, want rate omission error", err)
+	}
+}
+
+func TestValidateEmployerSupportRule(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.03.json"))
+	if err != nil {
+		t.Fatalf("load support config: %v", err)
+	}
+	if len(config.EmployerSupports) != 1 || config.EmployerSupports[0].UnitAmount.String() != "42.33" {
+		t.Fatalf("unexpected employer support config: %#v", config.EmployerSupports)
+	}
+
+	t.Run("invalid unit", func(t *testing.T) {
+		invalid := config
+		invalid.EmployerSupports = append([]EmployerSupportRule(nil), config.EmployerSupports...)
+		invalid.EmployerSupports[0].Unit = "employee"
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "unit must be eligible_premium_day") {
+			t.Fatalf("got error %v, want invalid unit", err)
+		}
+	})
+
+	t.Run("invalid amount", func(t *testing.T) {
+		invalid := config
+		invalid.EmployerSupports = append([]EmployerSupportRule(nil), config.EmployerSupports...)
+		invalid.EmployerSupports[0].UnitAmount = 0
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "unit_amount must be positive") {
+			t.Fatalf("got error %v, want invalid amount", err)
+		}
+	})
+}
+
+func TestValidateRejectsInvalidEmployerIncentiveComponents(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		components []string
+		rate       string
+		want       string
+	}{
+		{name: "unknown component", components: []string{"employer_unknown"}, rate: "0.01", want: "unknown employer premium component"},
+		{name: "duplicate component", components: []string{EmployerComponentHealth, EmployerComponentHealth}, rate: "0.01", want: "duplicate component"},
+		{name: "rate exceeds component", components: []string{EmployerComponentShortTerm}, rate: "0.03", want: "cannot exceed the base rate"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
+			if err != nil {
+				t.Fatalf("load fixture config: %v", err)
+			}
+			config.Incentives = append(config.Incentives, componentIncentive(t, test.components, test.rate))
+			err = config.Validate()
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("got error %v, want containing %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestValidateClaimFactRequirements(t *testing.T) {
+	expectedTrue := true
+	validRequirements := []ClaimFactRequirement{
+		{Code: "timely_declaration", Type: ClaimFactTypeBoolean, ExpectedBoolean: &expectedTrue},
+		{Code: "debt_status", Type: ClaimFactTypeEnum, AllowedValues: []string{"clear", "restructured"}},
+	}
+
+	t.Run("valid", func(t *testing.T) {
+		config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
+		if err != nil {
+			t.Fatalf("load fixture config: %v", err)
+		}
+		incentive := componentIncentive(t, []string{EmployerComponentHealth}, "0.01")
+		incentive.RequiredClaimFacts = validRequirements
+		config.Incentives = append(config.Incentives, incentive)
+		if err := config.Validate(); err != nil {
+			t.Fatalf("validate claim facts: %v", err)
+		}
+	})
+
+	for _, test := range []struct {
+		name         string
+		requirements []ClaimFactRequirement
+		want         string
+	}{
+		{name: "invalid code", requirements: []ClaimFactRequirement{{Code: "DebtStatus", Type: ClaimFactTypeEnum, AllowedValues: []string{"clear"}}}, want: "lower_snake_case"},
+		{name: "boolean expectation missing", requirements: []ClaimFactRequirement{{Code: "timely_declaration", Type: ClaimFactTypeBoolean}}, want: "expected_boolean is required"},
+		{name: "enum values missing", requirements: []ClaimFactRequirement{{Code: "debt_status", Type: ClaimFactTypeEnum}}, want: "allowed_values must contain"},
+		{name: "duplicate fact", requirements: []ClaimFactRequirement{validRequirements[0], validRequirements[0]}, want: "code is duplicated"},
+		{name: "duplicate enum value", requirements: []ClaimFactRequirement{{Code: "debt_status", Type: ClaimFactTypeEnum, AllowedValues: []string{"clear", "clear"}}}, want: "duplicate value"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
+			if err != nil {
+				t.Fatalf("load fixture config: %v", err)
+			}
+			incentive := componentIncentive(t, []string{EmployerComponentHealth}, "0.01")
+			incentive.RequiredClaimFacts = test.requirements
+			config.Incentives = append(config.Incentives, incentive)
+			err = config.Validate()
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("got error %v, want containing %q", err, test.want)
+			}
+		})
+	}
+}
+
+func componentIncentive(t *testing.T, components []string, rate string) IncentiveRule {
+	t.Helper()
+	parsedRate, err := money.ParseRate(rate)
+	if err != nil {
+		t.Fatalf("parse rate: %v", err)
+	}
+	return IncentiveRule{
+		Code:                   "test_component_incentive",
+		Description:            "Test amaçlı bileşen teşviki",
+		Kind:                   IncentiveKindEmployerComponentRateReduction,
+		AppliesTo:              components,
+		Rate:                   &parsedRate,
+		ValidFrom:              "2026-01-01",
+		ValidTo:                "2026-12-31",
+		MutuallyExclusiveGroup: "test_component_incentive",
+		RuleID:                 "test.incentive.component",
+		SourceID:               "sgk-incentives-2026",
+	}
+}

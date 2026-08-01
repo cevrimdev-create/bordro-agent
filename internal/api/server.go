@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -19,6 +20,57 @@ type Server struct {
 	config     rules.Config
 }
 
+type capabilitiesResponse struct {
+	ProfileID        string                      `json:"profile_id"`
+	RuleSetVersion   string                      `json:"rule_set_version"`
+	RuleSetSHA256    string                      `json:"rule_set_sha256"`
+	ValidFrom        string                      `json:"valid_from"`
+	ValidTo          string                      `json:"valid_to"`
+	Currency         string                      `json:"currency"`
+	EarningTypes     []earningCapability         `json:"earning_types"`
+	Incentives       []incentiveCapability       `json:"incentives"`
+	EmployerSupports []employerSupportCapability `json:"employer_supports"`
+}
+
+type earningCapability struct {
+	Code        string `json:"code"`
+	Description string `json:"description"`
+}
+
+type incentiveCapability struct {
+	Code                  string                `json:"code"`
+	Description           string                `json:"description"`
+	Kind                  string                `json:"kind"`
+	AppliesTo             []string              `json:"applies_to"`
+	Rate                  *string               `json:"rate,omitempty"`
+	ValidFrom             string                `json:"valid_from"`
+	ValidTo               string                `json:"valid_to"`
+	RequiresManufacturing *bool                 `json:"requires_manufacturing"`
+	RequiredClaimFacts    []claimFactCapability `json:"required_claim_facts"`
+	RuleID                string                `json:"rule_id"`
+	SourceIDs             []string              `json:"source_ids"`
+}
+
+type claimFactCapability struct {
+	Code            string   `json:"code"`
+	Type            string   `json:"type"`
+	ExpectedBoolean *bool    `json:"expected_boolean,omitempty"`
+	AllowedValues   []string `json:"allowed_values,omitempty"`
+}
+
+type employerSupportCapability struct {
+	Code               string                `json:"code"`
+	Description        string                `json:"description"`
+	Kind               string                `json:"kind"`
+	Unit               string                `json:"unit"`
+	UnitAmount         string                `json:"unit_amount"`
+	ValidFrom          string                `json:"valid_from"`
+	ValidTo            string                `json:"valid_to"`
+	RequiredClaimFacts []claimFactCapability `json:"required_claim_facts"`
+	RuleID             string                `json:"rule_id"`
+	SourceIDs          []string              `json:"source_ids"`
+}
+
 func NewServer(calculator engine.Calculator, config rules.Config) *Server {
 	return &Server{calculator: calculator, config: config}
 }
@@ -26,6 +78,7 @@ func NewServer(calculator engine.Calculator, config rules.Config) *Server {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
+	mux.HandleFunc("GET /v1/capabilities", s.capabilities)
 	mux.HandleFunc("POST /v1/calculate", s.calculate)
 	return noStoreHeaders(mux)
 }
@@ -35,6 +88,88 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 		"status":           "ok",
 		"profile_id":       s.config.ProfileID,
 		"rule_set_version": s.config.RuleSetVersion,
+		"rule_set_sha256":  s.config.ArtifactSHA256,
+	})
+}
+
+func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
+	earningTypes := make([]earningCapability, 0, len(s.config.EarningTypes))
+	for _, earning := range s.config.EarningTypes {
+		earningTypes = append(earningTypes, earningCapability{
+			Code:        earning.Code,
+			Description: earning.Description,
+		})
+	}
+	incentives := make([]incentiveCapability, 0, len(s.config.Incentives))
+	for _, incentive := range s.config.Incentives {
+		var rate *string
+		if incentive.Rate != nil {
+			value := incentive.Rate.String()
+			rate = &value
+		}
+		sourceIDs := make([]string, 0, 1+len(incentive.AdditionalSourceIDs))
+		sourceIDs = append(sourceIDs, incentive.SourceID)
+		sourceIDs = append(sourceIDs, incentive.AdditionalSourceIDs...)
+		requiredFacts := make([]claimFactCapability, 0, len(incentive.RequiredClaimFacts))
+		for _, requirement := range incentive.RequiredClaimFacts {
+			requiredFacts = append(requiredFacts, claimFactCapability{
+				Code:            requirement.Code,
+				Type:            requirement.Type,
+				ExpectedBoolean: requirement.ExpectedBoolean,
+				AllowedValues:   append([]string(nil), requirement.AllowedValues...),
+			})
+		}
+		incentives = append(incentives, incentiveCapability{
+			Code:                  incentive.Code,
+			Description:           incentive.Description,
+			Kind:                  incentive.Kind,
+			AppliesTo:             append([]string(nil), incentive.TargetComponents()...),
+			Rate:                  rate,
+			ValidFrom:             incentive.ValidFrom,
+			ValidTo:               incentive.ValidTo,
+			RequiresManufacturing: incentive.RequiresManufacturing,
+			RequiredClaimFacts:    requiredFacts,
+			RuleID:                incentive.RuleID,
+			SourceIDs:             sourceIDs,
+		})
+	}
+	employerSupports := make([]employerSupportCapability, 0, len(s.config.EmployerSupports))
+	for _, support := range s.config.EmployerSupports {
+		requiredFacts := make([]claimFactCapability, 0, len(support.RequiredClaimFacts))
+		for _, requirement := range support.RequiredClaimFacts {
+			requiredFacts = append(requiredFacts, claimFactCapability{
+				Code:            requirement.Code,
+				Type:            requirement.Type,
+				ExpectedBoolean: requirement.ExpectedBoolean,
+				AllowedValues:   append([]string(nil), requirement.AllowedValues...),
+			})
+		}
+		sourceIDs := make([]string, 0, 1+len(support.AdditionalSourceIDs))
+		sourceIDs = append(sourceIDs, support.SourceID)
+		sourceIDs = append(sourceIDs, support.AdditionalSourceIDs...)
+		employerSupports = append(employerSupports, employerSupportCapability{
+			Code:               support.Code,
+			Description:        support.Description,
+			Kind:               support.Kind,
+			Unit:               support.Unit,
+			UnitAmount:         support.UnitAmount.String(),
+			ValidFrom:          support.ValidFrom,
+			ValidTo:            support.ValidTo,
+			RequiredClaimFacts: requiredFacts,
+			RuleID:             support.RuleID,
+			SourceIDs:          sourceIDs,
+		})
+	}
+	writeJSON(w, http.StatusOK, capabilitiesResponse{
+		ProfileID:        s.config.ProfileID,
+		RuleSetVersion:   s.config.RuleSetVersion,
+		RuleSetSHA256:    s.config.ArtifactSHA256,
+		ValidFrom:        s.config.ValidFrom,
+		ValidTo:          s.config.ValidTo,
+		Currency:         s.config.Currency,
+		EarningTypes:     earningTypes,
+		Incentives:       incentives,
+		EmployerSupports: employerSupports,
 	})
 }
 
@@ -111,6 +246,6 @@ func NewHTTPServer(handler http.Handler, address string) *http.Server {
 }
 
 func ValidateContentType(r *http.Request) bool {
-	contentType := r.Header.Get("Content-Type")
-	return strings.HasPrefix(strings.ToLower(contentType), "application/json")
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return err == nil && strings.EqualFold(mediaType, "application/json")
 }

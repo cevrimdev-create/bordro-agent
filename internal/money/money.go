@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/bits"
 	"strconv"
 	"strings"
 )
@@ -12,7 +13,11 @@ import (
 const (
 	moneyScale int64 = 100
 	rateScale  int64 = 1_000_000
+	maxInt64   int64 = int64(^uint64(0) >> 1)
+	minInt64   int64 = -maxInt64 - 1
 )
+
+var ErrOverflow = errors.New("money arithmetic overflows int64")
 
 // Money is a Turkish lira amount stored as kuruş. It deliberately avoids
 // floating-point arithmetic so that the same input always produces the same
@@ -66,12 +71,11 @@ func Parse(value string) (Money, error) {
 
 func (m Money) String() string {
 	sign := ""
-	value := int64(m)
-	if value < 0 {
+	value := magnitude(int64(m))
+	if m < 0 {
 		sign = "-"
-		value = -value
 	}
-	return fmt.Sprintf("%s%d.%02d", sign, value/moneyScale, value%moneyScale)
+	return fmt.Sprintf("%s%d.%02d", sign, value/uint64(moneyScale), value%uint64(moneyScale))
 }
 
 func (m Money) MarshalJSON() ([]byte, error) {
@@ -98,16 +102,35 @@ func (m *Money) UnmarshalJSON(data []byte) error {
 	return errors.New("money values must be JSON strings")
 }
 
-func (m Money) Add(other Money) Money {
-	return Money(int64(m) + int64(other))
+func (m Money) AddChecked(other Money) (Money, error) {
+	left, right := int64(m), int64(other)
+	if (right > 0 && left > maxInt64-right) || (right < 0 && left < minInt64-right) {
+		return 0, ErrOverflow
+	}
+	return Money(left + right), nil
 }
 
-func (m Money) Sub(other Money) Money {
-	return Money(int64(m) - int64(other))
+func (m Money) SubChecked(other Money) (Money, error) {
+	left, right := int64(m), int64(other)
+	if (right < 0 && left > maxInt64+right) || (right > 0 && left < minInt64+right) {
+		return 0, ErrOverflow
+	}
+	return Money(left - right), nil
 }
 
-func (m Money) MulInt(multiplier int64) Money {
-	return Money(int64(m) * multiplier)
+func (m Money) MulIntChecked(multiplier int64) (Money, error) {
+	value := int64(m)
+	if value == 0 || multiplier == 0 {
+		return 0, nil
+	}
+	if (value == minInt64 && multiplier == -1) || (multiplier == minInt64 && value == -1) {
+		return 0, ErrOverflow
+	}
+	result := value * multiplier
+	if result/multiplier != value {
+		return 0, ErrOverflow
+	}
+	return Money(result), nil
 }
 
 func Max(a, b Money) Money {
@@ -171,13 +194,12 @@ func ParseRate(value string) (Rate, error) {
 
 func (r Rate) String() string {
 	sign := ""
-	value := int64(r)
-	if value < 0 {
+	value := magnitude(int64(r))
+	if r < 0 {
 		sign = "-"
-		value = -value
 	}
-	whole := value / rateScale
-	fraction := fmt.Sprintf("%06d", value%rateScale)
+	whole := value / uint64(rateScale)
+	fraction := fmt.Sprintf("%06d", value%uint64(rateScale))
 	fraction = strings.TrimRight(fraction, "0")
 	if fraction == "" {
 		return fmt.Sprintf("%s%d", sign, whole)
@@ -206,11 +228,38 @@ func (r *Rate) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Multiply rounds half up to the nearest kuruş.
-func (r Rate) Multiply(value Money) Money {
-	numerator := int64(value) * int64(r)
-	if numerator >= 0 {
-		return Money((numerator + rateScale/2) / rateScale)
+// MultiplyChecked rounds half up to the nearest kuruş and reports when the
+// rounded result cannot be represented by Money. The intermediate product is
+// calculated at 128-bit width so large, otherwise valid Money values do not
+// wrap before division by the rate scale.
+func (r Rate) MultiplyChecked(value Money) (Money, error) {
+	negative := (r < 0) != (value < 0)
+	high, low := bits.Mul64(magnitude(int64(value)), magnitude(int64(r)))
+	low, carry := bits.Add64(low, uint64(rateScale/2), 0)
+	high, carry = bits.Add64(high, 0, carry)
+	if carry != 0 || high >= uint64(rateScale) {
+		return 0, ErrOverflow
 	}
-	return Money((numerator - rateScale/2) / rateScale)
+
+	quotient, _ := bits.Div64(high, low, uint64(rateScale))
+	if negative {
+		if quotient > uint64(maxInt64)+1 {
+			return 0, ErrOverflow
+		}
+		if quotient == uint64(maxInt64)+1 {
+			return Money(minInt64), nil
+		}
+		return Money(-int64(quotient)), nil
+	}
+	if quotient > uint64(maxInt64) {
+		return 0, ErrOverflow
+	}
+	return Money(quotient), nil
+}
+
+func magnitude(value int64) uint64 {
+	if value < 0 {
+		return uint64(-(value + 1)) + 1
+	}
+	return uint64(value)
 }

@@ -16,4 +16,4 @@ COPY config /app/config
 
 EXPOSE 10000
 ENTRYPOINT ["/app/bordro-api"]
-CMD ["-config", "/app/config/tr-2026.01.json"]
+CMD ["-config", "/app/config/tr-2026.03.json"]

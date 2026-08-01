@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/cevrim/bordro-agent/internal/domain"
@@ -56,8 +57,148 @@ func TestCalculateEndpoint(t *testing.T) {
 	if result.NetPay.String() != "28075.50" {
 		t.Fatalf("net pay: got %s, want 28075.50", result.NetPay.String())
 	}
+	if len(result.RuleSetSHA256) != 64 || result.RuleSetSHA256 != config.ArtifactSHA256 {
+		t.Fatalf("rule set digest: got %q, want %q", result.RuleSetSHA256, config.ArtifactSHA256)
+	}
 	if recorder.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("expected no-store cache header")
+	}
+}
+
+func TestCapabilitiesEndpointDescribesLoadedRuleSet(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	expectedTrue := true
+	config.Incentives[0].RequiredClaimFacts = []rules.ClaimFactRequirement{
+		{Code: "timely_declaration", Type: rules.ClaimFactTypeBoolean, ExpectedBoolean: &expectedTrue},
+		{Code: "debt_status", Type: rules.ClaimFactTypeEnum, AllowedValues: []string{"clear", "restructured"}},
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var response capabilitiesResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response.ProfileID != config.ProfileID || response.RuleSetVersion != config.RuleSetVersion {
+		t.Fatalf("unexpected rule set identity: %#v", response)
+	}
+	if response.RuleSetSHA256 != config.ArtifactSHA256 || len(response.RuleSetSHA256) != 64 {
+		t.Fatalf("unexpected rule set digest: %q", response.RuleSetSHA256)
+	}
+	if len(response.EarningTypes) != len(config.EarningTypes) || response.EarningTypes[0].Code != "base_salary" {
+		t.Fatalf("unexpected earning capabilities: %#v", response.EarningTypes)
+	}
+	if len(response.Incentives) != len(config.Incentives) || response.Incentives[0].Rate == nil || *response.Incentives[0].Rate != "0.02" {
+		t.Fatalf("unexpected incentive capabilities: %#v", response.Incentives)
+	}
+	if len(response.Incentives[0].AppliesTo) != 1 || response.Incentives[0].AppliesTo[0] != rules.EmployerComponentLongTerm {
+		t.Fatalf("unexpected incentive targets: %#v", response.Incentives[0].AppliesTo)
+	}
+	if len(response.Incentives[0].RequiredClaimFacts) != 2 || response.Incentives[0].RequiredClaimFacts[0].ExpectedBoolean == nil || !*response.Incentives[0].RequiredClaimFacts[0].ExpectedBoolean {
+		t.Fatalf("unexpected required claim facts: %#v", response.Incentives[0].RequiredClaimFacts)
+	}
+	if got := response.Incentives[0].RequiredClaimFacts[1].AllowedValues; len(got) != 2 || got[0] != "clear" {
+		t.Fatalf("unexpected enum fact values: %#v", got)
+	}
+	if recorder.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("expected no-store cache header")
+	}
+}
+
+func TestCapabilitiesDescribesRemainingBalanceCoverage(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.02.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var response capabilitiesResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	var capability *incentiveCapability
+	for index := range response.Incentives {
+		if response.Incentives[index].Code == "sgk_06111" {
+			capability = &response.Incentives[index]
+			break
+		}
+	}
+	if capability == nil {
+		t.Fatal("sgk_06111 capability not found")
+	}
+	if capability.Kind != rules.IncentiveKindEmployerRemainingBalanceCoverage || capability.Rate != nil {
+		t.Fatalf("unexpected remaining balance capability: %#v", capability)
+	}
+	if len(capability.AppliesTo) != 3 || len(capability.RequiredClaimFacts) != 11 {
+		t.Fatalf("unexpected 06111 targets or facts: %#v", capability)
+	}
+	if capability.RuleID == "" || len(capability.SourceIDs) != 2 || capability.SourceIDs[1] != "sgk-circular-2011-45" {
+		t.Fatalf("unexpected 06111 provenance: %#v", capability)
+	}
+}
+
+func TestCapabilitiesDescribesMinimumWageSupport(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.03.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var response capabilitiesResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(response.EmployerSupports) != 1 {
+		t.Fatalf("unexpected employer supports: %#v", response.EmployerSupports)
+	}
+	support := response.EmployerSupports[0]
+	if support.Code != "minimum_wage_support_2026" || support.Unit != rules.EmployerSupportUnitEligiblePremiumDay || support.UnitAmount != "42.33" {
+		t.Fatalf("unexpected support capability: %#v", support)
+	}
+	if len(support.RequiredClaimFacts) != 10 || len(support.SourceIDs) != 2 || support.SourceIDs[1] != "tbmm-law-7573" {
+		t.Fatalf("unexpected support contract/provenance: %#v", support)
+	}
+}
+
+func TestHealthEndpointIncludesRuleSetIdentity(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d", recorder.Code, http.StatusOK)
+	}
+	var response map[string]string
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response["rule_set_sha256"] != config.ArtifactSHA256 {
+		t.Fatalf("rule set digest: got %q, want %q", response["rule_set_sha256"], config.ArtifactSHA256)
 	}
 }
 
@@ -73,5 +214,205 @@ func TestCalculateEndpointRejectsNonJSON(t *testing.T) {
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusUnsupportedMediaType {
 		t.Fatalf("status: got %d, want %d", recorder.Code, http.StatusUnsupportedMediaType)
+	}
+}
+
+func TestCalculateEndpointRejectsOmittedExplicitFacts(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	body := []byte(`{
+		"profile_id":"tr-private-4a",
+		"rule_set_version":"tr-2026.01",
+		"period":"2026-07",
+		"payment_date":"2026-07-31",
+		"company":{"sector":"other"},
+		"employee":{"opaque_id":"employee-missing-facts","insurance_profile":"4a","days":30},
+		"earnings":[{"code":"base_salary","quantity":1}],
+		"prior_state":{"year":2026}
+	}`)
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/calculate", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusUnprocessableEntity, recorder.Body.String())
+	}
+	for _, field := range []string{
+		"company.manufacturing",
+		"employee.retired_or_sgdp",
+		"earnings[0].amount",
+		"prior_state.as_of_period",
+		"prior_state.cumulative_income_tax_base_before_period",
+		"prior_state.cumulative_minimum_wage_tax_base_before_period",
+	} {
+		if !strings.Contains(recorder.Body.String(), `"field":"`+field+`"`) {
+			t.Errorf("response does not contain missing field %s: %s", field, recorder.Body.String())
+		}
+	}
+}
+
+func TestCalculateEndpointAcceptsTypedIncentiveFacts(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	expectedTrue := true
+	config.Incentives[0].RequiredClaimFacts = []rules.ClaimFactRequirement{
+		{Code: "timely_declaration", Type: rules.ClaimFactTypeBoolean, ExpectedBoolean: &expectedTrue},
+		{Code: "debt_status", Type: rules.ClaimFactTypeEnum, AllowedValues: []string{"clear"}},
+	}
+	if err := config.Validate(); err != nil {
+		t.Fatalf("validate config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	salary, _ := money.Parse("33030.00")
+	input := domain.CalculationInput{
+		ProfileID:      "tr-private-4a",
+		RuleSetVersion: "tr-2026.01",
+		Period:         "2026-07",
+		PaymentDate:    "2026-07-31",
+		Company:        domain.CompanyFacts{Manufacturing: false},
+		Employee: domain.EmployeeFacts{
+			OpaqueID:         "employee-fact-test",
+			InsuranceProfile: "4a",
+			Days:             30,
+			Hours:            225,
+			RetiredOrSGDP:    false,
+		},
+		Earnings: []domain.Earning{{Code: "base_salary", Amount: salary, Quantity: 1}},
+		Incentives: []domain.IncentiveClaim{{
+			Code:                 "sgk_employer_2_points",
+			EligibilityConfirmed: true,
+			Facts: map[string]domain.ClaimFactValue{
+				"timely_declaration": domain.BooleanClaimFact(true),
+				"debt_status":        domain.EnumClaimFact("clear"),
+			},
+		}},
+		PriorState: domain.PriorState{Year: 2026},
+	}
+	body, err := json.Marshal(input)
+	if err != nil {
+		t.Fatalf("marshal input: %v", err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/v1/calculate", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var result domain.CalculationResult
+	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(result.EmployerIncentives) != 1 || result.EmployerIncentives[0].Amount.String() != "660.60" {
+		t.Fatalf("unexpected employer incentives: %#v", result.EmployerIncentives)
+	}
+}
+
+func TestCalculateEndpointAppliesMinimumWageSupportEndToEnd(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.03.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	salary, _ := money.Parse("33030.00")
+	input := domain.CalculationInput{
+		ProfileID:      config.ProfileID,
+		RuleSetVersion: config.RuleSetVersion,
+		Period:         "2026-07",
+		PaymentDate:    "2026-07-31",
+		Company:        domain.CompanyFacts{Manufacturing: false},
+		Employee: domain.EmployeeFacts{
+			OpaqueID:         "employee-support-api-test",
+			InsuranceProfile: "4a",
+			Days:             30,
+			Hours:            225,
+			RetiredOrSGDP:    false,
+		},
+		Earnings: []domain.Earning{{Code: "base_salary", Amount: salary, Quantity: 1}},
+		EmployerSupports: []domain.EmployerSupportClaim{{
+			Code:                         "minimum_wage_support_2026",
+			EligibilityConfirmed:         true,
+			AllocatedEligiblePremiumDays: 30,
+			Facts: map[string]domain.ClaimFactValue{
+				"eligibility_basis": domain.EnumClaimFact("existing_standard_1300"),
+				"allocated_days_reconciled_with_workplace_total": domain.BooleanClaimFact(true),
+				"not_5335_public_entity":                         domain.BooleanClaimFact(true),
+				"declaration_submitted_on_time":                  domain.BooleanClaimFact(true),
+				"premiums_paid_on_time":                          domain.BooleanClaimFact(true),
+				"sgk_debt_status":                                domain.EnumClaimFact("clear"),
+				"minimum_employee_count_condition_satisfied":     domain.BooleanClaimFact(true),
+				"no_unregistered_employment_finding":             domain.BooleanClaimFact(true),
+				"no_fake_insured_finding":                        domain.BooleanClaimFact(true),
+				"earnings_understatement_status":                 domain.EnumClaimFact("none"),
+			},
+		}},
+		PriorState: domain.PriorState{Year: 2026},
+	}
+	body, err := json.Marshal(input)
+	if err != nil {
+		t.Fatalf("marshal input: %v", err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/v1/calculate", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var result domain.CalculationResult
+	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(result.EmployerSupports) != 1 || result.EmployerSupports[0].Amount.String() != "1269.90" {
+		t.Fatalf("unexpected employer supports: %#v", result.EmployerSupports)
+	}
+}
+
+func TestCalculateEndpointStillRejectsUnknownJSONFields(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodPost, "/v1/calculate", strings.NewReader(`{"unknown":true}`))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "unknown field") {
+		t.Fatalf("unexpected response: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestValidateContentType(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		contentType string
+		want        bool
+	}{
+		{name: "json", contentType: "application/json", want: true},
+		{name: "json with charset", contentType: "application/json; charset=utf-8", want: true},
+		{name: "lookalike", contentType: "application/json-malformed", want: false},
+		{name: "json patch", contentType: "application/json-patch+json", want: false},
+		{name: "missing", contentType: "", want: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "/v1/calculate", nil)
+			if test.contentType != "" {
+				request.Header.Set("Content-Type", test.contentType)
+			}
+			if got := ValidateContentType(request); got != test.want {
+				t.Fatalf("ValidateContentType(%q): got %t, want %t", test.contentType, got, test.want)
+			}
+		})
 	}
 }

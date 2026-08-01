@@ -21,6 +21,7 @@ Bu dosya ve [`internal/engine/testdata/benchmarks_2026.json`](internal/engine/te
 | [ÇSGB – 2026 asgari ücret ve işveren maliyeti](https://www.csgb.gov.tr/Media/gm2fekds/asgari-%C3%BCcret-2026.pdf) | Teşviksiz/indirimsiz işveren toplam maliyeti 40.874,63 TL |
 | [SGK – 2026 prime esas kazanç sınırları](https://www.sgk.gov.tr/Content/Post/2e0c9e1a-2cfe-4456-af10-49d3de0c58ba/Prime-Esas-Kazanc-Miktarlari-2026-01-14-10-35-39) | Aylık alt sınır 33.030,00 TL; aylık üst sınır 297.270,00 TL |
 | [SGK – 2026 işveren prim oranları](https://www.sgk.gov.tr/Content/Post/c7812ea8-5087-413f-aeb5-d3c1d153e11a/Isveren-Prim-Oranlari-2026-01-13-04-52-38) | Çalışan SGK %14, çalışan işsizlik %1; işveren toplamı teşviksiz %23,75 |
+| [TBMM – 7573 sayılı Kanun](https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/bdf52380-b42e-40d5-b616-97b8bdbeaccd.htm) | 5510 Geçici 112; 2026 asgari ücret desteği günlük 42,33 TL ve uygun gün formülü |
 | [GİB – 2026 ücret gelir vergisi tarifesi](https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Fyardim-kaynaklar%2Fyararli-bilgiler%2Fgelir-vergisi-tarifeleri%2Fgelir-vergisi-tarifesi-2026.pdf) | Ücret tarifesi eşikleri ve %15/%20/%27/%35/%40 oranları |
 
 ## Tek dönem karşılaştırmaları
@@ -68,6 +69,32 @@ MCT Hukuk ve Haklarım Ne gibi siteler bu kalemlerin çoğunu aynı değerlerle 
 | İmalat, 5 puan | 2.312,10 | 2.477,25 | 743,18 | 660,60 | 39.223,13 |
 
 Bu satırlar [ÇSGB’nin 2026 tablosunda](https://www.csgb.gov.tr/poco-pages/asgari-ucret/) yayımlanan 40.874,63 TL, 40.214,03 TL ve 39.223,13 TL toplamlarıyla uyumludur. İndirim yalnızca işveren malullük, yaşlılık ve ölüm sigortası payını azaltır; GSS, kısa vadeli sigorta kolları ve işveren işsizlik primi aynı kalır. Kod/uygunluk sözleşmesi [`config/README.md`](config/README.md) içindedir.
+
+`tr-2026.02` için ayrıca 50.000 TL brüt ücrette 2 puan indirimi ile 06111’in koordinasyonu sabit benchmark olarak test edilir:
+
+| Kalem | Tutar |
+|---|---:|
+| 2 puan MYÖ indirimi | 1.000,00 |
+| 06111 kalan işveren SGK payı desteği | 9.875,00 |
+| İndirim sonrası MYÖ + GSS + KVSK | 0,00 |
+| Kapsam dışı işveren işsizlik primi | 1.000,00 |
+| İşveren toplam maliyeti | 51.000,00 |
+
+Bu sıra [SGK 2011/45 Genelgesi](https://destekal.sgk.gov.tr/dokumanlar/2011-45.pdf) içindeki “önce 5510 indirimi, sonra kalan işveren hissesi” koordinasyonuna dayanır. 2026 oranlarıyla 06111 kapsamındaki temel işveren SGK payı %21,75; 2 puan indirimi sonrasında kalan pay %19,75’tir. İşveren işsizlik primi bu desteğin parçası değildir.
+
+## 2026 asgari ücret desteği benchmarkı
+
+`tr-2026.03` için 30 gün tahsisli destek, kanundaki günlük tutarla tam kuruş üzerinden test edilir:
+
+| Kalem | Tutar |
+|---|---:|
+| Tahsis edilen uygun prim günü | 30 gün |
+| Günlük destek | 42,33 |
+| Motor destek tutarı | 1.269,90 |
+| Teşviksiz asgari ücret işveren maliyeti | 40.874,63 |
+| Destek sonrası toplam işveren maliyeti | 39.604,73 |
+
+[7573 sayılı Kanun](https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/bdf52380-b42e-40d5-b616-97b8bdbeaccd.htm) formülü doğrudan `uygun gün × 42,33 TL` olarak kurar. SGK sayfasındaki aylık `1.270 TL` özeti tam liraya yuvarlatılmış gösterimdir; 30 günlük kanuni çarpım `1.269,90 TL` olduğu için benchmark bu kesin tutarı kullanır. Ayrıca 2 puan MYÖ indirimiyle birlikte uygulama testinde önce 660,60 TL teşvik, sonra 1.269,90 TL destek düşülerek toplam maliyet 38.944,13 TL olarak doğrulanır.
 
 ## 50.000 TL için 12 aylık kümülatif seri
 

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -52,23 +53,31 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		return domain.CalculationResult{}, err
 	}
 	appliedIncentives := e.appliedIncentives(in)
+	appliedEmployerSupports := e.appliedEmployerSupports(in)
 
 	result := domain.CalculationResult{
 		ProfileID:      e.config.ProfileID,
 		RuleSetVersion: e.config.RuleSetVersion,
+		RuleSetSHA256:  e.config.ArtifactSHA256,
 		Period:         in.Period,
 		EmployeeID:     in.Employee.OpaqueID,
 		Explanations: []string{
 			"Standart özel sektör 4/a aylık brüt ücret hesabı uygulandı.",
 			"Kümülatif gelir vergisi ve asgari ücret istisnası matrahları prior_state üzerinden alındı ve next_state olarak döndürüldü.",
 		},
-		Warnings:           []domain.Warning{{Code: "minimum_wage_support_not_applied", Message: "2026 asgari ücret desteği bu sürümde uygulanmamıştır."}},
 		EmployerIncentives: []domain.LineItem{},
+		EmployerSupports:   []domain.EmployerSupportLineItem{},
 	}
 	if len(appliedIncentives) == 0 {
 		result.Warnings = append(result.Warnings, domain.Warning{
 			Code:    "employer_incentives_not_applied",
 			Message: "İstek içinde uygunluğu doğrulanmış bir SGK işveren indirimi gönderilmedi.",
+		})
+	}
+	if len(appliedEmployerSupports) == 0 {
+		result.Warnings = append(result.Warnings, domain.Warning{
+			Code:    "minimum_wage_support_not_applied",
+			Message: "Uygunluğu ve tahsis edilen prim günü doğrulanmış bir asgari ücret desteği claim'i gönderilmedi.",
 		})
 	}
 
@@ -80,26 +89,51 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 			}
 		}
 		rule, _ := e.config.EarningType(earning.Code)
-		amount := earning.Amount.MulInt(earning.Quantity)
-		grossTotal = grossTotal.Add(amount)
+		field := fmt.Sprintf("earnings[%d]", index)
+		amount, err := checkedMulInt(earning.Amount, earning.Quantity, field+".quantity")
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
+		grossTotal, err = checkedAdd(grossTotal, amount, field+".amount")
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
 		if rule.SGKBase {
-			rawSGKBase = rawSGKBase.Add(amount)
+			rawSGKBase, err = checkedAdd(rawSGKBase, amount, field+".amount")
+			if err != nil {
+				return domain.CalculationResult{}, err
+			}
 		}
 		if rule.IncomeTaxBase {
-			incomeTaxGross = incomeTaxGross.Add(amount)
+			incomeTaxGross, err = checkedAdd(incomeTaxGross, amount, field+".amount")
+			if err != nil {
+				return domain.CalculationResult{}, err
+			}
 		}
 		if rule.StampTaxBase {
-			stampTaxGross = stampTaxGross.Add(amount)
+			stampTaxGross, err = checkedAdd(stampTaxGross, amount, field+".amount")
+			if err != nil {
+				return domain.CalculationResult{}, err
+			}
 		}
 		if rule.EmployerCost {
-			employerGross = employerGross.Add(amount)
+			employerGross, err = checkedAdd(employerGross, amount, field+".amount")
+			if err != nil {
+				return domain.CalculationResult{}, err
+			}
 		}
 		addTrace(&result, rule.RuleID, rule.SourceID, e.config)
 	}
 
 	days := int64(in.Employee.Days)
-	minimumSGKBase := e.config.Parameters.DailySGKBaseMinimum.MulInt(days)
-	maximumSGKBase := e.config.Parameters.DailySGKBaseMaximum.MulInt(days)
+	minimumSGKBase, err := checkedMulInt(e.config.Parameters.DailySGKBaseMinimum, days, "employee.days")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	maximumSGKBase, err := checkedMulInt(e.config.Parameters.DailySGKBaseMaximum, days, "employee.days")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
 	sgkBase := rawSGKBase
 	if rawSGKBase > 0 && sgkBase < minimumSGKBase {
 		sgkBase = minimumSGKBase
@@ -117,30 +151,74 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 	}
 
 	params := e.config.Parameters
-	employeeSGK := params.EmployeeSGKRate.Multiply(sgkBase)
-	employeeUnemployment := params.EmployeeUnemploymentRate.Multiply(sgkBase)
-	employeeSocialContributions := employeeSGK.Add(employeeUnemployment)
-	incomeTaxBase := incomeTaxGross.Sub(employeeSocialContributions)
+	employeeSGK, err := checkedRate(params.EmployeeSGKRate, sgkBase, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	employeeUnemployment, err := checkedRate(params.EmployeeUnemploymentRate, sgkBase, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	employeeSocialContributions, err := checkedAdd(employeeSGK, employeeUnemployment, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	incomeTaxBase, err := checkedSub(incomeTaxGross, employeeSocialContributions, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
 	if incomeTaxBase < 0 {
 		incomeTaxBase = 0
 	}
 
 	priorTaxBase := in.PriorState.CumulativeIncomeTaxBaseBeforePeriod
-	currentCumulativeTaxBase := priorTaxBase.Add(incomeTaxBase)
-	incomeTaxBeforeExemption := e.taxDelta(priorTaxBase, currentCumulativeTaxBase)
+	currentCumulativeTaxBase, err := checkedAdd(priorTaxBase, incomeTaxBase, "prior_state.cumulative_income_tax_base_before_period")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	incomeTaxBeforeExemption, err := e.taxDelta(priorTaxBase, currentCumulativeTaxBase, "prior_state.cumulative_income_tax_base_before_period")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
 
-	minimumWageGross := divideHalfUp(params.MonthlyGrossMinimumWage.MulInt(days), 30)
-	minimumWageSGK := params.EmployeeSGKRate.Multiply(minimumWageGross)
-	minimumWageUnemployment := params.EmployeeUnemploymentRate.Multiply(minimumWageGross)
-	minimumWageTaxBase := minimumWageGross.Sub(minimumWageSGK).Sub(minimumWageUnemployment)
+	minimumWageForDays, err := checkedMulInt(params.MonthlyGrossMinimumWage, days, "employee.days")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	minimumWageGross := divideHalfUp(minimumWageForDays, 30)
+	minimumWageSGK, err := checkedRate(params.EmployeeSGKRate, minimumWageGross, "employee.days")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	minimumWageUnemployment, err := checkedRate(params.EmployeeUnemploymentRate, minimumWageGross, "employee.days")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	minimumWageTaxBase, err := checkedSub(minimumWageGross, minimumWageSGK, "employee.days")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	minimumWageTaxBase, err = checkedSub(minimumWageTaxBase, minimumWageUnemployment, "employee.days")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
 	if minimumWageTaxBase < 0 {
 		minimumWageTaxBase = 0
 	}
 	priorMinimumWageTaxBase := in.PriorState.CumulativeMinimumWageTaxBaseBeforePeriod
-	currentCumulativeMinimumWageTaxBase := priorMinimumWageTaxBase.Add(minimumWageTaxBase)
-	minimumWageTax := e.taxDelta(priorMinimumWageTaxBase, currentCumulativeMinimumWageTaxBase)
+	currentCumulativeMinimumWageTaxBase, err := checkedAdd(priorMinimumWageTaxBase, minimumWageTaxBase, "prior_state.cumulative_minimum_wage_tax_base_before_period")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	minimumWageTax, err := e.taxDelta(priorMinimumWageTaxBase, currentCumulativeMinimumWageTaxBase, "prior_state.cumulative_minimum_wage_tax_base_before_period")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
 	incomeTaxExemption := money.Min(incomeTaxBeforeExemption, minimumWageTax)
-	incomeTax := incomeTaxBeforeExemption.Sub(incomeTaxExemption)
+	incomeTax, err := checkedSub(incomeTaxBeforeExemption, incomeTaxExemption, "prior_state")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
 	if incomeTax < 0 {
 		incomeTax = 0
 	}
@@ -149,27 +227,128 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 	}
 
 	stampTaxExempt := money.Min(stampTaxGross, minimumWageGross)
-	stampTaxBase := stampTaxGross.Sub(stampTaxExempt)
+	stampTaxBase, err := checkedSub(stampTaxGross, stampTaxExempt, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
 	if stampTaxBase < 0 {
 		stampTaxBase = 0
 	}
-	stampTax := params.StampTaxRate.Multiply(stampTaxBase)
+	stampTax, err := checkedRate(params.StampTaxRate, stampTaxBase, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
 	if stampTaxExempt > 0 {
 		result.Explanations = append(result.Explanations, "Asgari ücret damga vergisi istisnası uygulandı.")
 	}
 
-	employerLongTermRate := params.EmployerLongTermRate
-	for _, incentive := range appliedIncentives {
-		employerLongTermRate -= incentive.Rate
+	employerRates := map[string]money.Rate{
+		rules.EmployerComponentLongTerm:     params.EmployerLongTermRate,
+		rules.EmployerComponentHealth:       params.EmployerHealthRate,
+		rules.EmployerComponentShortTerm:    params.EmployerShortTermRate,
+		rules.EmployerComponentUnemployment: params.EmployerUnemploymentRate,
 	}
-	employerLongTerm := employerLongTermRate.Multiply(sgkBase)
-	undiscountedEmployerLongTerm := params.EmployerLongTermRate.Multiply(sgkBase)
-	employerIncentiveTotal := undiscountedEmployerLongTerm.Sub(employerLongTerm)
-	employerHealth := params.EmployerHealthRate.Multiply(sgkBase)
-	employerShortTerm := params.EmployerShortTermRate.Multiply(sgkBase)
-	employerUnemployment := params.EmployerUnemploymentRate.Multiply(sgkBase)
-	employerSocial := employerLongTerm.Add(employerHealth).Add(employerShortTerm)
-	employerTotal := employerGross.Add(employerSocial).Add(employerUnemployment)
+	incentiveAmounts := make(map[string]money.Money, len(appliedIncentives))
+	for _, incentive := range appliedIncentives {
+		if incentive.CoversRemainingBalance() {
+			continue
+		}
+		rate := *incentive.Rate
+		for _, component := range incentive.TargetComponents() {
+			before, err := checkedRate(employerRates[component], sgkBase, "incentives")
+			if err != nil {
+				return domain.CalculationResult{}, err
+			}
+			employerRates[component] -= rate
+			after, err := checkedRate(employerRates[component], sgkBase, "incentives")
+			if err != nil {
+				return domain.CalculationResult{}, err
+			}
+			reduction, err := checkedSub(before, after, "incentives")
+			if err != nil {
+				return domain.CalculationResult{}, err
+			}
+			incentiveAmounts[incentive.Code], err = checkedAdd(incentiveAmounts[incentive.Code], reduction, "incentives")
+			if err != nil {
+				return domain.CalculationResult{}, err
+			}
+		}
+	}
+	for _, incentive := range appliedIncentives {
+		if !incentive.CoversRemainingBalance() {
+			continue
+		}
+		for _, component := range incentive.TargetComponents() {
+			remaining, err := checkedRate(employerRates[component], sgkBase, "incentives")
+			if err != nil {
+				return domain.CalculationResult{}, err
+			}
+			incentiveAmounts[incentive.Code], err = checkedAdd(incentiveAmounts[incentive.Code], remaining, "incentives")
+			if err != nil {
+				return domain.CalculationResult{}, err
+			}
+			employerRates[component] = 0
+		}
+	}
+	employerLongTerm, err := checkedRate(employerRates[rules.EmployerComponentLongTerm], sgkBase, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	employerHealth, err := checkedRate(employerRates[rules.EmployerComponentHealth], sgkBase, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	employerShortTerm, err := checkedRate(employerRates[rules.EmployerComponentShortTerm], sgkBase, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	employerUnemployment, err := checkedRate(employerRates[rules.EmployerComponentUnemployment], sgkBase, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	employerSocial, err := checkedAdd(employerLongTerm, employerHealth, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	employerSocial, err = checkedAdd(employerSocial, employerShortTerm, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	employerTotal, err := checkedAdd(employerGross, employerSocial, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	employerTotal, err = checkedAdd(employerTotal, employerUnemployment, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	for _, appliedSupport := range appliedEmployerSupports {
+		supportAmount, err := appliedSupport.Rule.UnitAmount.MulIntChecked(int64(appliedSupport.Claim.AllocatedEligiblePremiumDays))
+		if err != nil {
+			return domain.CalculationResult{}, amountRangeError(appliedSupport.Field + ".allocated_eligible_premium_days")
+		}
+		if supportAmount > employerTotal {
+			return domain.CalculationResult{}, &ValidationError{Issues: []Issue{{
+				Code:    "employer_support_exceeds_cost",
+				Field:   appliedSupport.Field + ".allocated_eligible_premium_days",
+				Message: "tahsis edilen destek tutarı bu hesap sonucundaki işveren maliyetini aşamaz",
+			}}}
+		}
+		employerTotal, err = checkedSub(employerTotal, supportAmount, "employer_supports")
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
+		result.EmployerSupports = append(result.EmployerSupports, domain.EmployerSupportLineItem{
+			Code:                         appliedSupport.Rule.Code,
+			Description:                  appliedSupport.Rule.Description,
+			AllocatedEligiblePremiumDays: appliedSupport.Claim.AllocatedEligiblePremiumDays,
+			UnitAmount:                   appliedSupport.Rule.UnitAmount,
+			Amount:                       supportAmount,
+			RuleID:                       appliedSupport.Rule.RuleID,
+			SourceID:                     appliedSupport.Rule.SourceID,
+		})
+		result.Explanations = append(result.Explanations, appliedSupport.Rule.Description+" uygulandı.")
+	}
 
 	result.GrossTotal = grossTotal
 	result.Bases = domain.Bases{
@@ -207,12 +386,27 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		result.EmployerIncentives = append(result.EmployerIncentives, line(
 			incentive.Code,
 			incentive.Description,
-			employerIncentiveTotal,
+			incentiveAmounts[incentive.Code],
 			rules.RuleRef{ID: incentive.RuleID, SourceID: incentive.SourceID},
 		))
 		result.Explanations = append(result.Explanations, incentive.Description+" uygulandı.")
 	}
-	result.NetPay = grossTotal.Sub(employeeSGK).Sub(employeeUnemployment).Sub(incomeTax).Sub(stampTax)
+	result.NetPay, err = checkedSub(grossTotal, employeeSGK, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	result.NetPay, err = checkedSub(result.NetPay, employeeUnemployment, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	result.NetPay, err = checkedSub(result.NetPay, incomeTax, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	result.NetPay, err = checkedSub(result.NetPay, stampTax, "earnings")
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
 	result.NextState = domain.PriorState{
 		Year:                                     in.PriorState.Year,
 		AsOfPeriod:                               in.Period,
@@ -237,6 +431,15 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 	}
 	for _, incentive := range appliedIncentives {
 		addTrace(&result, incentive.RuleID, incentive.SourceID, e.config)
+		for _, sourceID := range incentive.AdditionalSourceIDs {
+			addTrace(&result, incentive.RuleID, sourceID, e.config)
+		}
+	}
+	for _, appliedSupport := range appliedEmployerSupports {
+		addTrace(&result, appliedSupport.Rule.RuleID, appliedSupport.Rule.SourceID, e.config)
+		for _, sourceID := range appliedSupport.Rule.AdditionalSourceIDs {
+			addTrace(&result, appliedSupport.Rule.RuleID, sourceID, e.config)
+		}
 	}
 
 	return result, nil
@@ -246,6 +449,9 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 	validation := &ValidationError{}
 	add := func(code, field, message string) {
 		validation.Issues = append(validation.Issues, Issue{Code: code, Field: field, Message: message})
+	}
+	for _, field := range in.MissingRequiredJSONFields() {
+		add("missing_required_fact", field, "alan JSON isteğinde açıkça gönderilmelidir")
 	}
 
 	if in.ProfileID != e.config.ProfileID {
@@ -330,13 +536,20 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 	}
 
 	seenIncentiveGroups := make(map[string]string, len(in.Incentives))
-	seenIncentiveKinds := make(map[string]string, len(in.Incentives))
+	seenIncentiveCodes := make(map[string]struct{}, len(in.Incentives))
+	seenFixedIncentiveComponents := make(map[string]string, len(in.Incentives))
+	seenCoverageIncentiveComponents := make(map[string]string, len(in.Incentives))
 	for index, claim := range in.Incentives {
 		field := fmt.Sprintf("incentives[%d]", index)
 		if claim.Code == "" {
 			add("missing_required_fact", field+".code", "teşvik kodu zorunludur")
 			continue
 		}
+		if _, duplicate := seenIncentiveCodes[claim.Code]; duplicate {
+			add("duplicate_incentive", field+".code", "aynı teşvik kodu bir istekte yalnızca bir kez gönderilebilir")
+			continue
+		}
+		seenIncentiveCodes[claim.Code] = struct{}{}
 		incentive, exists := e.config.Incentive(claim.Code)
 		if !exists {
 			add("unknown_incentive_code", field+".code", "teşvik kodu config içinde tanımlı değil")
@@ -351,16 +564,52 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 		if incentive.RequiresManufacturing != nil && *incentive.RequiresManufacturing != in.Company.Manufacturing {
 			add("incentive_not_applicable", field+".code", "teşvik kodu company.manufacturing bilgisiyle uyumlu değil")
 		}
+		validateIncentiveClaimFacts(claim, incentive, field, add)
 		if previous, exists := seenIncentiveGroups[incentive.MutuallyExclusiveGroup]; exists {
 			add("conflicting_incentives", field+".code", "teşvik kodu "+previous+" ile aynı karşılıklı dışlama grubunda")
 		} else {
 			seenIncentiveGroups[incentive.MutuallyExclusiveGroup] = incentive.Code
 		}
-		if previous, exists := seenIncentiveKinds[incentive.Kind]; exists {
-			add("conflicting_incentives", field+".code", "teşvik kodu "+previous+" ile aynı teşvik türünde üst üste uygulanamaz")
-		} else {
-			seenIncentiveKinds[incentive.Kind] = incentive.Code
+		for _, component := range incentive.TargetComponents() {
+			seenComponents := seenFixedIncentiveComponents
+			if incentive.CoversRemainingBalance() {
+				seenComponents = seenCoverageIncentiveComponents
+			}
+			if previous, exists := seenComponents[component]; exists {
+				add("conflicting_incentives", field+".code", "teşvik kodu "+previous+" ile "+component+" bileşeninde aynı hesap aşamasında üst üste uygulanamaz")
+			} else {
+				seenComponents[component] = incentive.Code
+			}
 		}
+	}
+
+	seenSupportCodes := make(map[string]struct{}, len(in.EmployerSupports))
+	for index, claim := range in.EmployerSupports {
+		field := fmt.Sprintf("employer_supports[%d]", index)
+		if claim.Code == "" {
+			add("missing_required_fact", field+".code", "işveren desteği kodu zorunludur")
+			continue
+		}
+		if _, duplicate := seenSupportCodes[claim.Code]; duplicate {
+			add("duplicate_employer_support", field+".code", "aynı işveren desteği kodu bir istekte yalnızca bir kez gönderilebilir")
+			continue
+		}
+		seenSupportCodes[claim.Code] = struct{}{}
+		support, exists := e.config.EmployerSupport(claim.Code)
+		if !exists {
+			add("unknown_employer_support_code", field+".code", "işveren desteği kodu config içinde tanımlı değil")
+			continue
+		}
+		if !claim.EligibilityConfirmed {
+			add("employer_support_not_confirmed", field+".eligibility_confirmed", "işveren desteği uygunluğu çağıran sistem tarafından doğrulanmalıdır")
+		}
+		if periodErr == nil && !rulePeriodSupported(support.ValidFrom, support.ValidTo, in.Period) {
+			add("employer_support_not_valid_for_period", field+".code", "işveren desteği hesaplanan period için yürürlükte değil")
+		}
+		if claim.AllocatedEligiblePremiumDays < 1 || claim.AllocatedEligiblePremiumDays > in.Employee.Days {
+			add("invalid_range", field+".allocated_eligible_premium_days", "tahsis edilen uygun prim günü 1 ile employee.days arasında olmalıdır")
+		}
+		validateEmployerSupportClaimFacts(claim, support, field, add)
 	}
 
 	if len(in.Earnings) == 0 {
@@ -378,12 +627,90 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 		}
 		if earning.Quantity <= 0 {
 			add("invalid_range", field+".quantity", "quantity pozitif olmalıdır")
+		} else if _, err := earning.Amount.MulIntChecked(earning.Quantity); err != nil {
+			add("amount_out_of_range", field+".quantity", "kazanç tutarı ile quantity çarpımı desteklenen para aralığını aşıyor")
 		}
 	}
 	if len(validation.Issues) > 0 {
 		return validation
 	}
 	return nil
+}
+
+func validateIncentiveClaimFacts(claim domain.IncentiveClaim, incentive rules.IncentiveRule, field string, add func(string, string, string)) {
+	validateClaimFacts(claim.Facts, incentive.RequiredClaimFacts, field, add, claimFactIssueCodes{
+		missing:     "missing_incentive_fact",
+		invalidType: "invalid_incentive_fact_type",
+		unsatisfied: "incentive_fact_not_satisfied",
+		unknown:     "unknown_incentive_fact",
+	})
+}
+
+func validateEmployerSupportClaimFacts(claim domain.EmployerSupportClaim, support rules.EmployerSupportRule, field string, add func(string, string, string)) {
+	validateClaimFacts(claim.Facts, support.RequiredClaimFacts, field, add, claimFactIssueCodes{
+		missing:     "missing_employer_support_fact",
+		invalidType: "invalid_employer_support_fact_type",
+		unsatisfied: "employer_support_fact_not_satisfied",
+		unknown:     "unknown_employer_support_fact",
+	})
+}
+
+type claimFactIssueCodes struct {
+	missing     string
+	invalidType string
+	unsatisfied string
+	unknown     string
+}
+
+func validateClaimFacts(facts map[string]domain.ClaimFactValue, required []rules.ClaimFactRequirement, field string, add func(string, string, string), codes claimFactIssueCodes) {
+	requirements := make(map[string]rules.ClaimFactRequirement, len(required))
+	for _, requirement := range required {
+		requirements[requirement.Code] = requirement
+		value, exists := facts[requirement.Code]
+		factField := field + ".facts." + requirement.Code
+		if !exists {
+			add(codes.missing, factField, "kural için zorunlu doğrulanmış fact gönderilmelidir")
+			continue
+		}
+		switch requirement.Type {
+		case rules.ClaimFactTypeBoolean:
+			actual, validType := value.Boolean()
+			if !validType {
+				add(codes.invalidType, factField, "fact boolean olmalıdır")
+				continue
+			}
+			if requirement.ExpectedBoolean == nil || actual != *requirement.ExpectedBoolean {
+				add(codes.unsatisfied, factField, "fact kural için beklenen boolean değerini sağlamıyor")
+			}
+		case rules.ClaimFactTypeEnum:
+			actual, validType := value.Enum()
+			if !validType {
+				add(codes.invalidType, factField, "fact string enum olmalıdır")
+				continue
+			}
+			allowed := false
+			for _, candidate := range requirement.AllowedValues {
+				if actual == candidate {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				add(codes.unsatisfied, factField, "fact kural için izin verilen enum değerlerinden biri değil")
+			}
+		}
+	}
+
+	unknown := make([]string, 0)
+	for code := range facts {
+		if _, exists := requirements[code]; !exists {
+			unknown = append(unknown, code)
+		}
+	}
+	sort.Strings(unknown)
+	for _, code := range unknown {
+		add(codes.unknown, field+".facts."+code, "fact seçilen kuralın config sözleşmesinde tanımlı değil")
+	}
 }
 
 func (e *Engine) appliedIncentives(in domain.CalculationInput) []rules.IncentiveRule {
@@ -400,13 +727,41 @@ func (e *Engine) appliedIncentives(in domain.CalculationInput) []rules.Incentive
 	return applied
 }
 
+type appliedEmployerSupport struct {
+	Rule  rules.EmployerSupportRule
+	Claim domain.EmployerSupportClaim
+	Field string
+}
+
+func (e *Engine) appliedEmployerSupports(in domain.CalculationInput) []appliedEmployerSupport {
+	if len(in.EmployerSupports) == 0 {
+		return nil
+	}
+	applied := make([]appliedEmployerSupport, 0, len(in.EmployerSupports))
+	for index, claim := range in.EmployerSupports {
+		support, exists := e.config.EmployerSupport(claim.Code)
+		if exists {
+			applied = append(applied, appliedEmployerSupport{
+				Rule:  support,
+				Claim: claim,
+				Field: fmt.Sprintf("employer_supports[%d]", index),
+			})
+		}
+	}
+	return applied
+}
+
 func incentivePeriodSupported(incentive rules.IncentiveRule, period string) bool {
+	return rulePeriodSupported(incentive.ValidFrom, incentive.ValidTo, period)
+}
+
+func rulePeriodSupported(validFrom, validTo, period string) bool {
 	periodTime, err := time.Parse("2006-01", period)
 	if err != nil {
 		return false
 	}
-	from, fromErr := time.Parse("2006-01-02", incentive.ValidFrom)
-	to, toErr := time.Parse("2006-01-02", incentive.ValidTo)
+	from, fromErr := time.Parse("2006-01-02", validFrom)
+	to, toErr := time.Parse("2006-01-02", validTo)
 	if fromErr != nil || toErr != nil {
 		return false
 	}
@@ -415,20 +770,31 @@ func incentivePeriodSupported(incentive rules.IncentiveRule, period string) bool
 	return !periodEnd.Before(from) && !periodStart.After(to)
 }
 
-func (e *Engine) taxDelta(before, after money.Money) money.Money {
+func (e *Engine) taxDelta(before, after money.Money, field string) (money.Money, error) {
 	if after <= before {
-		return 0
+		return 0, nil
 	}
-	result := e.taxAt(after).Sub(e.taxAt(before))
+	afterTax, err := e.taxAt(after, field)
+	if err != nil {
+		return 0, err
+	}
+	beforeTax, err := e.taxAt(before, field)
+	if err != nil {
+		return 0, err
+	}
+	result, err := checkedSub(afterTax, beforeTax, field)
+	if err != nil {
+		return 0, err
+	}
 	if result < 0 {
-		return 0
+		return 0, nil
 	}
-	return result
+	return result, nil
 }
 
-func (e *Engine) taxAt(base money.Money) money.Money {
+func (e *Engine) taxAt(base money.Money, field string) (money.Money, error) {
 	if base <= 0 {
-		return 0
+		return 0, nil
 	}
 	var tax, lower money.Money
 	for _, bracket := range e.config.IncomeTaxBrackets {
@@ -437,14 +803,25 @@ func (e *Engine) taxAt(base money.Money) money.Money {
 			upper = *bracket.UpTo
 		}
 		if upper > lower {
-			tax = tax.Add(bracket.Rate.Multiply(upper.Sub(lower)))
+			bracketBase, err := checkedSub(upper, lower, field)
+			if err != nil {
+				return 0, err
+			}
+			bracketTax, err := checkedRate(bracket.Rate, bracketBase, field)
+			if err != nil {
+				return 0, err
+			}
+			tax, err = checkedAdd(tax, bracketTax, field)
+			if err != nil {
+				return 0, err
+			}
 		}
 		if bracket.UpTo == nil || base <= *bracket.UpTo {
 			break
 		}
 		lower = *bracket.UpTo
 	}
-	return tax
+	return tax, nil
 }
 
 func addTrace(result *domain.CalculationResult, ruleID, sourceID string, config rules.Config) {
@@ -452,7 +829,7 @@ func addTrace(result *domain.CalculationResult, ruleID, sourceID string, config 
 		return
 	}
 	for _, trace := range result.RuleTrace {
-		if trace.RuleID == ruleID {
+		if trace.RuleID == ruleID && trace.SourceID == sourceID {
 			return
 		}
 	}
@@ -480,4 +857,44 @@ func divideHalfUp(value money.Money, divisor int64) money.Money {
 		return money.Money((numerator - divisor/2) / divisor)
 	}
 	return money.Money((numerator + divisor/2) / divisor)
+}
+
+func checkedAdd(left, right money.Money, field string) (money.Money, error) {
+	result, err := left.AddChecked(right)
+	if err != nil {
+		return 0, amountRangeError(field)
+	}
+	return result, nil
+}
+
+func checkedSub(left, right money.Money, field string) (money.Money, error) {
+	result, err := left.SubChecked(right)
+	if err != nil {
+		return 0, amountRangeError(field)
+	}
+	return result, nil
+}
+
+func checkedMulInt(value money.Money, multiplier int64, field string) (money.Money, error) {
+	result, err := value.MulIntChecked(multiplier)
+	if err != nil {
+		return 0, amountRangeError(field)
+	}
+	return result, nil
+}
+
+func checkedRate(rate money.Rate, value money.Money, field string) (money.Money, error) {
+	result, err := rate.MultiplyChecked(value)
+	if err != nil {
+		return 0, amountRangeError(field)
+	}
+	return result, nil
+}
+
+func amountRangeError(field string) error {
+	return &ValidationError{Issues: []Issue{{
+		Code:    "amount_out_of_range",
+		Field:   field,
+		Message: "hesap sonucu desteklenen para aralığını aşıyor",
+	}}}
 }
