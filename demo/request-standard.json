@@ -1,0 +1,37 @@
+{
+  "profile_id": "tr-private-4a",
+  "rule_set_version": "tr-2026.08",
+  "period": "2026-01",
+  "payment_date": "2026-01-31",
+  "company": {
+    "sector": "other",
+    "manufacturing": false,
+    "technology_development_zone": false,
+    "research_design_center": false
+  },
+  "employee": {
+    "opaque_id": "demo-employee",
+    "insurance_profile": "4a",
+    "days": 30,
+    "hours": 225,
+    "retired_or_sgdp": false
+  },
+  "earnings": [
+    {
+      "code": "base_salary",
+      "amount": "100000.00",
+      "quantity": 1
+    }
+  ],
+  "income_tax_deductions": [],
+  "incentives": [],
+  "wage_tax_incentives": [],
+  "employer_supports": [],
+  "prior_state": {
+    "year": 2026,
+    "as_of_period": "",
+    "cumulative_income_tax_base_before_period": "0.00",
+    "cumulative_minimum_wage_tax_base_before_period": "0.00",
+    "cumulative_insurance_pension_deduction_before_period": "0.00"
+  }
+}
