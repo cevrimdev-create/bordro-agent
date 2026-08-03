@@ -113,6 +113,44 @@ func TestCalculationInputDecodesResearchIncentiveAmountsStrictly(t *testing.T) {
 	}
 }
 
+func TestCalculationInputTracksInsuranceDeductionStateAndPremiumStrictly(t *testing.T) {
+	payload := `{
+		"company":{"manufacturing":false},
+		"employee":{"retired_or_sgdp":false},
+		"earnings":[{"amount":"100000.00"}],
+		"income_tax_deductions":[{"code":"employee_private_health_insurance","eligibility_confirmed":true,"premium_amount":"10000.00"}],
+		"prior_state":{
+			"as_of_period":"",
+			"cumulative_income_tax_base_before_period":"0.00",
+			"cumulative_minimum_wage_tax_base_before_period":"0.00",
+			"cumulative_insurance_pension_deduction_before_period":"0.00"
+		}
+	}`
+	var input CalculationInput
+	if err := json.Unmarshal([]byte(payload), &input); err != nil {
+		t.Fatalf("unmarshal insurance deduction: %v", err)
+	}
+	if !input.HasExplicitInsurancePensionDeductionState() {
+		t.Fatal("expected explicit insurance/BES annual state")
+	}
+	if len(input.IncomeTaxDeductions) != 1 || input.IncomeTaxDeductions[0].PremiumAmount.String() != "10000.00" {
+		t.Fatalf("unexpected income-tax deductions: %#v", input.IncomeTaxDeductions)
+	}
+
+	omitted := strings.Replace(payload, ",\n\t\t\t\"cumulative_insurance_pension_deduction_before_period\":\"0.00\"", "", 1)
+	if err := json.Unmarshal([]byte(omitted), &input); err != nil {
+		t.Fatalf("unmarshal omitted state: %v", err)
+	}
+	if input.HasExplicitInsurancePensionDeductionState() {
+		t.Fatal("expected omitted insurance/BES annual state to remain distinguishable")
+	}
+
+	unknown := strings.Replace(payload, `"premium_amount":"10000.00"`, `"premium_amount":"10000.00","unknown":true`, 1)
+	if err := json.Unmarshal([]byte(unknown), &input); err == nil || !strings.Contains(err.Error(), "unknown field") {
+		t.Fatalf("got error %v, want nested unknown field error", err)
+	}
+}
+
 func TestClaimFactValueJSONTypes(t *testing.T) {
 	for _, test := range []struct {
 		name  string

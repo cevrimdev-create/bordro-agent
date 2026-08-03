@@ -1,0 +1,27 @@
+# Bordro Agent canlı demo
+
+Bu demo gerçek HTTP API üzerinden üç Faz 3 davranışını gösterir: 100.000 TL brütte çalışan özel sağlık indirimi karşılaştırması, doğrulanmış puantajdan eksik gün/zamlı çalışma kazancı ve ücret dışı ödemenin üç aylık SGK kapasite tahsisi.
+
+Kök dizinden çalıştır:
+
+```bash
+./demo/run.sh
+```
+
+Script `.12` config’iyle servisi geçici bir portta başlatır, capabilities sözleşmesini okur, dört API çağrısı yapar ve sunumda kullanılabilecek kırılımları terminale basar. Kalıcı veri veya demo sonucu yazmaz.
+
+Beklenen ana sonuç:
+
+- Gelir vergisi matrahı: 85.000 TL → 75.000 TL
+- Gelir vergisi: 8.538,67 TL → 7.038,67 TL
+- Net ücret: 75.953,03 TL → 77.453,03 TL
+- SGK ve damga vergisi değişmez
+- Yıllık ortak limit tüketimi 10.000 TL olur
+- 60.000 TL aylık ücret, 5 ücretsiz gün ve zamlı çalışmalarla 54.666,78 TL brüte dönüşür
+- 50.000 TL ücret dışı ödemenin 30.000 TL’si açık SGK kapasitesine tahsis edilir; 20.000 TL ayrı kalır
+
+Port çakışırsa:
+
+```bash
+BORDRO_DEMO_PORT=18081 ./demo/run.sh
+```

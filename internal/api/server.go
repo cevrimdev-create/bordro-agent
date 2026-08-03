@@ -21,16 +21,100 @@ type Server struct {
 }
 
 type capabilitiesResponse struct {
-	ProfileID         string                       `json:"profile_id"`
-	RuleSetVersion    string                       `json:"rule_set_version"`
-	RuleSetSHA256     string                       `json:"rule_set_sha256"`
-	ValidFrom         string                       `json:"valid_from"`
-	ValidTo           string                       `json:"valid_to"`
-	Currency          string                       `json:"currency"`
-	EarningTypes      []earningCapability          `json:"earning_types"`
-	Incentives        []incentiveCapability        `json:"incentives"`
-	WageTaxIncentives []wageTaxIncentiveCapability `json:"wage_tax_incentives"`
-	EmployerSupports  []employerSupportCapability  `json:"employer_supports"`
+	ProfileID                string                              `json:"profile_id"`
+	RuleSetVersion           string                              `json:"rule_set_version"`
+	RuleSetSHA256            string                              `json:"rule_set_sha256"`
+	ValidFrom                string                              `json:"valid_from"`
+	ValidTo                  string                              `json:"valid_to"`
+	Currency                 string                              `json:"currency"`
+	EarningTypes             []earningCapability                 `json:"earning_types"`
+	IncomeTaxDeductionLimits *incomeTaxDeductionLimitsCapability `json:"income_tax_deduction_limits,omitempty"`
+	IncomeTaxDeductions      []incomeTaxDeductionCapability      `json:"income_tax_deductions"`
+	EmployerBenefitLimits    *employerBenefitLimitsCapability    `json:"employer_benefit_limits,omitempty"`
+	EmployerBenefits         []employerBenefitCapability         `json:"employer_benefits"`
+	PostTaxDeductionLimits   *postTaxDeductionLimitsCapability   `json:"post_tax_deduction_limits,omitempty"`
+	PostTaxDeductions        []postTaxDeductionCapability        `json:"post_tax_deductions"`
+	TimekeepingPolicy        *timekeepingPolicyCapability        `json:"timekeeping_policy,omitempty"`
+	RetroactiveSGKPolicy     *retroactiveSGKPolicyCapability     `json:"retroactive_sgk_policy,omitempty"`
+	Incentives               []incentiveCapability               `json:"incentives"`
+	WageTaxIncentives        []wageTaxIncentiveCapability        `json:"wage_tax_incentives"`
+	EmployerSupports         []employerSupportCapability         `json:"employer_supports"`
+}
+
+type incomeTaxDeductionLimitsCapability struct {
+	MonthlyGrossWageRate        string `json:"monthly_gross_wage_rate"`
+	AnnualMinimumWageMultiplier int64  `json:"annual_minimum_wage_multiplier"`
+	RuleID                      string `json:"rule_id"`
+	SourceID                    string `json:"source_id"`
+}
+
+type incomeTaxDeductionCapability struct {
+	Code               string                `json:"code"`
+	Description        string                `json:"description"`
+	Kind               string                `json:"kind"`
+	EligibleRate       string                `json:"eligible_rate"`
+	ValidFrom          string                `json:"valid_from"`
+	ValidTo            string                `json:"valid_to"`
+	RequiredClaimFacts []claimFactCapability `json:"required_claim_facts"`
+	RuleID             string                `json:"rule_id"`
+	SourceIDs          []string              `json:"source_ids"`
+}
+
+type employerBenefitLimitsCapability struct {
+	SGKExemptionMinimumWageRate    string   `json:"sgk_exemption_minimum_wage_rate"`
+	AllowedTaxAllocationPriorities []string `json:"allowed_tax_allocation_priorities"`
+	RuleID                         string   `json:"rule_id"`
+	SourceID                       string   `json:"source_id"`
+}
+
+type employerBenefitCapability struct {
+	Code               string                `json:"code"`
+	Description        string                `json:"description"`
+	Kind               string                `json:"kind"`
+	ValidFrom          string                `json:"valid_from"`
+	ValidTo            string                `json:"valid_to"`
+	RequiredClaimFacts []claimFactCapability `json:"required_claim_facts"`
+	RuleID             string                `json:"rule_id"`
+	SourceIDs          []string              `json:"source_ids"`
+}
+
+type postTaxDeductionLimitsCapability struct {
+	OrdinaryGarnishmentMaximumNetRate string `json:"ordinary_garnishment_maximum_net_rate"`
+	RuleID                            string `json:"rule_id"`
+	SourceID                          string `json:"source_id"`
+}
+
+type postTaxDeductionCapability struct {
+	Code                    string                `json:"code"`
+	Description             string                `json:"description"`
+	Kind                    string                `json:"kind"`
+	PriorityGroup           int                   `json:"priority_group"`
+	AllowedCalculationKinds []string              `json:"allowed_calculation_kinds"`
+	ValidFrom               string                `json:"valid_from"`
+	ValidTo                 string                `json:"valid_to"`
+	RequiredClaimFacts      []claimFactCapability `json:"required_claim_facts"`
+	RuleID                  string                `json:"rule_id"`
+	SourceIDs               []string              `json:"source_ids"`
+}
+
+type timekeepingPolicyCapability struct {
+	SalaryMonthDays              int      `json:"salary_month_days"`
+	MonthlyNormalHours           int      `json:"monthly_normal_hours"`
+	OvertimePayMultiplier        string   `json:"overtime_pay_multiplier"`
+	ExtraHoursPayMultiplier      string   `json:"extra_hours_pay_multiplier"`
+	AnnualOvertimeMaximumMinutes int      `json:"annual_overtime_maximum_minutes"`
+	BaseSalaryEarningCode        string   `json:"base_salary_earning_code"`
+	OvertimeEarningCode          string   `json:"overtime_earning_code"`
+	ExtraHoursEarningCode        string   `json:"extra_hours_earning_code"`
+	RuleID                       string   `json:"rule_id"`
+	SourceIDs                    []string `json:"source_ids"`
+}
+
+type retroactiveSGKPolicyCapability struct {
+	WageUsesEarningPeriod  bool     `json:"wage_uses_earning_period"`
+	NonWageFollowingMonths int      `json:"non_wage_following_months"`
+	RuleID                 string   `json:"rule_id"`
+	SourceIDs              []string `json:"source_ids"`
 }
 
 type earningCapability struct {
@@ -126,6 +210,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/capabilities", s.capabilities)
 	mux.HandleFunc("POST /v1/calculate", s.calculate)
 	mux.HandleFunc("POST /v1/calculate-batch", s.calculateBatch)
+	mux.HandleFunc("POST /v1/allocate-retroactive-sgk", s.allocateRetroactiveSGK)
 	return noStoreHeaders(mux)
 }
 
@@ -172,6 +257,114 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 			RuleID:             earning.RuleID,
 			SourceIDs:          earning.SourceIDs(),
 		})
+	}
+	incomeTaxDeductions := make([]incomeTaxDeductionCapability, 0, len(s.config.IncomeTaxDeductions))
+	for _, deduction := range s.config.IncomeTaxDeductions {
+		requiredFacts := make([]claimFactCapability, 0, len(deduction.RequiredClaimFacts))
+		for _, requirement := range deduction.RequiredClaimFacts {
+			requiredFacts = append(requiredFacts, claimFactCapability{
+				Code:            requirement.Code,
+				Type:            requirement.Type,
+				ExpectedBoolean: requirement.ExpectedBoolean,
+				AllowedValues:   append([]string(nil), requirement.AllowedValues...),
+			})
+		}
+		incomeTaxDeductions = append(incomeTaxDeductions, incomeTaxDeductionCapability{
+			Code:               deduction.Code,
+			Description:        deduction.Description,
+			Kind:               deduction.Kind,
+			EligibleRate:       deduction.EligibleRate.String(),
+			ValidFrom:          deduction.ValidFrom,
+			ValidTo:            deduction.ValidTo,
+			RequiredClaimFacts: requiredFacts,
+			RuleID:             deduction.RuleID,
+			SourceIDs:          deduction.SourceIDs(),
+		})
+	}
+	var incomeTaxDeductionLimits *incomeTaxDeductionLimitsCapability
+	if limits := s.config.IncomeTaxDeductionLimits; limits != nil {
+		incomeTaxDeductionLimits = &incomeTaxDeductionLimitsCapability{
+			MonthlyGrossWageRate:        limits.MonthlyGrossWageRate.String(),
+			AnnualMinimumWageMultiplier: limits.AnnualMinimumWageMultiplier,
+			RuleID:                      limits.RuleID,
+			SourceID:                    limits.SourceID,
+		}
+	}
+	var employerBenefitLimits *employerBenefitLimitsCapability
+	if limits := s.config.EmployerBenefitLimits; limits != nil {
+		employerBenefitLimits = &employerBenefitLimitsCapability{
+			SGKExemptionMinimumWageRate:    limits.SGKExemptionMinimumWageRate.String(),
+			AllowedTaxAllocationPriorities: append([]string(nil), limits.AllowedTaxAllocationPriorities...),
+			RuleID:                         limits.RuleID,
+			SourceID:                       limits.SourceID,
+		}
+	}
+	employerBenefits := make([]employerBenefitCapability, 0, len(s.config.EmployerBenefits))
+	for _, benefit := range s.config.EmployerBenefits {
+		requiredFacts := make([]claimFactCapability, 0, len(benefit.RequiredClaimFacts))
+		for _, requirement := range benefit.RequiredClaimFacts {
+			requiredFacts = append(requiredFacts, claimFactCapability{
+				Code: requirement.Code, Type: requirement.Type,
+				ExpectedBoolean: requirement.ExpectedBoolean,
+				AllowedValues:   append([]string(nil), requirement.AllowedValues...),
+			})
+		}
+		employerBenefits = append(employerBenefits, employerBenefitCapability{
+			Code: benefit.Code, Description: benefit.Description, Kind: benefit.Kind,
+			ValidFrom: benefit.ValidFrom, ValidTo: benefit.ValidTo,
+			RequiredClaimFacts: requiredFacts, RuleID: benefit.RuleID,
+			SourceIDs: benefit.SourceIDs(),
+		})
+	}
+	var postTaxDeductionLimits *postTaxDeductionLimitsCapability
+	if limits := s.config.PostTaxDeductionLimits; limits != nil {
+		postTaxDeductionLimits = &postTaxDeductionLimitsCapability{
+			OrdinaryGarnishmentMaximumNetRate: limits.OrdinaryGarnishmentMaximumNetRate.String(),
+			RuleID:                            limits.RuleID, SourceID: limits.SourceID,
+		}
+	}
+	postTaxDeductions := make([]postTaxDeductionCapability, 0, len(s.config.PostTaxDeductions))
+	for _, deduction := range s.config.PostTaxDeductions {
+		requiredFacts := make([]claimFactCapability, 0, len(deduction.RequiredClaimFacts))
+		for _, requirement := range deduction.RequiredClaimFacts {
+			requiredFacts = append(requiredFacts, claimFactCapability{
+				Code: requirement.Code, Type: requirement.Type,
+				ExpectedBoolean: requirement.ExpectedBoolean,
+				AllowedValues:   append([]string(nil), requirement.AllowedValues...),
+			})
+		}
+		postTaxDeductions = append(postTaxDeductions, postTaxDeductionCapability{
+			Code: deduction.Code, Description: deduction.Description, Kind: deduction.Kind,
+			PriorityGroup:           deduction.PriorityGroup,
+			AllowedCalculationKinds: append([]string(nil), deduction.AllowedCalculationKinds...),
+			ValidFrom:               deduction.ValidFrom, ValidTo: deduction.ValidTo,
+			RequiredClaimFacts: requiredFacts, RuleID: deduction.RuleID,
+			SourceIDs: deduction.SourceIDs(),
+		})
+	}
+	var timekeepingPolicy *timekeepingPolicyCapability
+	if policy := s.config.TimekeepingPolicy; policy != nil {
+		timekeepingPolicy = &timekeepingPolicyCapability{
+			SalaryMonthDays:              policy.SalaryMonthDays,
+			MonthlyNormalHours:           policy.MonthlyNormalHours,
+			OvertimePayMultiplier:        policy.OvertimePayMultiplier.String(),
+			ExtraHoursPayMultiplier:      policy.ExtraHoursPayMultiplier.String(),
+			AnnualOvertimeMaximumMinutes: policy.AnnualOvertimeMaximumMinutes,
+			BaseSalaryEarningCode:        policy.BaseSalaryEarningCode,
+			OvertimeEarningCode:          policy.OvertimeEarningCode,
+			ExtraHoursEarningCode:        policy.ExtraHoursEarningCode,
+			RuleID:                       policy.RuleID,
+			SourceIDs:                    policy.SourceIDs(),
+		}
+	}
+	var retroactiveSGKPolicy *retroactiveSGKPolicyCapability
+	if policy := s.config.RetroactiveSGKPolicy; policy != nil {
+		retroactiveSGKPolicy = &retroactiveSGKPolicyCapability{
+			WageUsesEarningPeriod:  policy.WageUsesEarningPeriod,
+			NonWageFollowingMonths: policy.NonWageFollowingMonths,
+			RuleID:                 policy.RuleID,
+			SourceIDs:              policy.SourceIDs(),
+		}
 	}
 	incentives := make([]incentiveCapability, 0, len(s.config.Incentives))
 	for _, incentive := range s.config.Incentives {
@@ -272,16 +465,24 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, capabilitiesResponse{
-		ProfileID:         s.config.ProfileID,
-		RuleSetVersion:    s.config.RuleSetVersion,
-		RuleSetSHA256:     s.config.ArtifactSHA256,
-		ValidFrom:         s.config.ValidFrom,
-		ValidTo:           s.config.ValidTo,
-		Currency:          s.config.Currency,
-		EarningTypes:      earningTypes,
-		Incentives:        incentives,
-		WageTaxIncentives: wageTaxIncentives,
-		EmployerSupports:  employerSupports,
+		ProfileID:                s.config.ProfileID,
+		RuleSetVersion:           s.config.RuleSetVersion,
+		RuleSetSHA256:            s.config.ArtifactSHA256,
+		ValidFrom:                s.config.ValidFrom,
+		ValidTo:                  s.config.ValidTo,
+		Currency:                 s.config.Currency,
+		EarningTypes:             earningTypes,
+		IncomeTaxDeductionLimits: incomeTaxDeductionLimits,
+		IncomeTaxDeductions:      incomeTaxDeductions,
+		EmployerBenefitLimits:    employerBenefitLimits,
+		EmployerBenefits:         employerBenefits,
+		PostTaxDeductionLimits:   postTaxDeductionLimits,
+		PostTaxDeductions:        postTaxDeductions,
+		TimekeepingPolicy:        timekeepingPolicy,
+		RetroactiveSGKPolicy:     retroactiveSGKPolicy,
+		Incentives:               incentives,
+		WageTaxIncentives:        wageTaxIncentives,
+		EmployerSupports:         employerSupports,
 	})
 }
 
@@ -369,6 +570,40 @@ func (s *Server) calculateBatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "calculation_error", "toplu bordro hesabı yapılamadı", nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) allocateRetroactiveSGK(w http.ResponseWriter, r *http.Request) {
+	if !ValidateContentType(r) {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type application/json olmalıdır", nil)
+		return
+	}
+	var input domain.RetroactiveSGKAllocationInput
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", err.Error(), nil)
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		writeError(w, http.StatusBadRequest, "invalid_json", "request body tek bir JSON nesnesi olmalıdır", nil)
+		return
+	}
+
+	result, err := s.calculator.AllocateRetroactiveSGK(r.Context(), input)
+	if err != nil {
+		var validation *engine.ValidationError
+		if errors.As(err, &validation) {
+			writeError(w, http.StatusUnprocessableEntity, "validation_error", "geriye dönük SGK tahsis girdisi doğrulanamadı", validation.Issues)
+			return
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "calculation_error", "geriye dönük SGK tahsisi yapılamadı", nil)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)

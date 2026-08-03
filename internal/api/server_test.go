@@ -220,6 +220,177 @@ func TestCapabilitiesDescribesResearchIncentives(t *testing.T) {
 	}
 }
 
+func TestCapabilitiesDescribesIncomeTaxDeductions(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.08.json"))
+	if err != nil {
+		t.Fatalf("load income-tax deduction config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var response capabilitiesResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response.IncomeTaxDeductionLimits == nil || response.IncomeTaxDeductionLimits.MonthlyGrossWageRate != "0.15" || response.IncomeTaxDeductionLimits.AnnualMinimumWageMultiplier != 12 {
+		t.Fatalf("unexpected deduction limits: %#v", response.IncomeTaxDeductionLimits)
+	}
+	if len(response.IncomeTaxDeductions) != 3 {
+		t.Fatalf("unexpected deduction capabilities: %#v", response.IncomeTaxDeductions)
+	}
+	if response.IncomeTaxDeductions[1].Code != "employee_life_insurance_savings" || response.IncomeTaxDeductions[1].EligibleRate != "0.5" {
+		t.Fatalf("unexpected life-insurance capability: %#v", response.IncomeTaxDeductions[1])
+	}
+}
+
+func TestCapabilitiesDescribesEmployerBenefits(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.09.json"))
+	if err != nil {
+		t.Fatalf("load employer-benefit config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var response capabilitiesResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response.EmployerBenefitLimits == nil || response.EmployerBenefitLimits.SGKExemptionMinimumWageRate != "0.3" {
+		t.Fatalf("unexpected employer-benefit limits: %#v", response.EmployerBenefitLimits)
+	}
+	if len(response.EmployerBenefitLimits.AllowedTaxAllocationPriorities) != 2 || len(response.EmployerBenefits) != 2 {
+		t.Fatalf("unexpected employer-benefit capabilities: limits=%#v benefits=%#v", response.EmployerBenefitLimits, response.EmployerBenefits)
+	}
+	if response.EmployerBenefits[0].Code != "employer_private_health_insurance" || len(response.EmployerBenefits[0].RequiredClaimFacts) == 0 {
+		t.Fatalf("unexpected private-health capability: %#v", response.EmployerBenefits[0])
+	}
+}
+
+func TestCapabilitiesDescribesPostTaxDeductions(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.10.json"))
+	if err != nil {
+		t.Fatalf("load post-tax deduction config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var response capabilitiesResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response.PostTaxDeductionLimits == nil || response.PostTaxDeductionLimits.OrdinaryGarnishmentMaximumNetRate != "0.25" {
+		t.Fatalf("unexpected post-tax limits: %#v", response.PostTaxDeductionLimits)
+	}
+	if len(response.PostTaxDeductions) != 4 || response.PostTaxDeductions[0].Kind != rules.PostTaxDeductionKindAlimony {
+		t.Fatalf("unexpected post-tax capabilities: %#v", response.PostTaxDeductions)
+	}
+}
+
+func TestCapabilitiesDescribesTimekeepingPolicy(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.11.json"))
+	if err != nil {
+		t.Fatalf("load timekeeping config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var response capabilitiesResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	policy := response.TimekeepingPolicy
+	if policy == nil || policy.SalaryMonthDays != 30 || policy.MonthlyNormalHours != 225 {
+		t.Fatalf("unexpected timekeeping policy: %#v", policy)
+	}
+	if policy.OvertimePayMultiplier != "1.5" || policy.ExtraHoursPayMultiplier != "1.25" || policy.AnnualOvertimeMaximumMinutes != 16200 {
+		t.Fatalf("unexpected timekeeping limits: %#v", policy)
+	}
+}
+
+func TestCapabilitiesDescribesRetroactiveSGKPolicy(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.12.json"))
+	if err != nil {
+		t.Fatalf("load retroactive SGK config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var response capabilitiesResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	policy := response.RetroactiveSGKPolicy
+	if policy == nil || !policy.WageUsesEarningPeriod || policy.NonWageFollowingMonths != 2 {
+		t.Fatalf("unexpected retroactive SGK policy: %#v", policy)
+	}
+}
+
+func TestAllocateRetroactiveSGKEndpoint(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.12.json"))
+	if err != nil {
+		t.Fatalf("load retroactive SGK config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	amount, _ := money.Parse("20000.00")
+	existingBase, _ := money.Parse("250000.00")
+	input := domain.RetroactiveSGKAllocationInput{
+		ProfileID:            "tr-private-4a",
+		RuleSetVersion:       "tr-2026.12",
+		PaymentKind:          rules.RetroactivePaymentKindWage,
+		Amount:               amount,
+		EarningPeriod:        "2026-06",
+		PaymentPeriod:        "2026-08",
+		EligibilityConfirmed: true,
+		Periods: []domain.RetroactiveSGKPeriodInput{{
+			Period: "2026-06", PremiumDays: 30, ExistingSGKBase: existingBase,
+		}},
+	}
+	body, err := json.Marshal(input)
+	if err != nil {
+		t.Fatalf("marshal input: %v", err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/v1/allocate-retroactive-sgk", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var result domain.RetroactiveSGKAllocationResult
+	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if result.AllocatedAmount.String() != "20000.00" || result.UnallocatedAmount.String() != "0.00" || len(result.RuleTrace) != 1 {
+		t.Fatalf("unexpected retroactive SGK response: %#v", result)
+	}
+}
+
 func TestCapabilitiesDescribesSchema2EarningTreatments(t *testing.T) {
 	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.04.json"))
 	if err != nil {
@@ -524,6 +695,39 @@ func TestCalculateEndpointRejectsOmittedExplicitFacts(t *testing.T) {
 		if !strings.Contains(recorder.Body.String(), `"field":"`+field+`"`) {
 			t.Errorf("response does not contain missing field %s: %s", field, recorder.Body.String())
 		}
+	}
+}
+
+func TestCalculateEndpointRequiresInsuranceAnnualStateForRuleSet08(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.08.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	handler := NewServer(engine.New(config), config).Handler()
+	body := []byte(`{
+		"profile_id":"tr-private-4a",
+		"rule_set_version":"tr-2026.08",
+		"period":"2026-09",
+		"payment_date":"2026-09-30",
+		"company":{"sector":"other","manufacturing":false},
+		"employee":{"opaque_id":"employee-insurance-state","insurance_profile":"4a","days":30,"hours":225,"retired_or_sgdp":false},
+		"earnings":[{"code":"base_salary","amount":"100000.00","quantity":1}],
+		"income_tax_deductions":[],
+		"prior_state":{
+			"year":2026,
+			"as_of_period":"",
+			"cumulative_income_tax_base_before_period":"0.00",
+			"cumulative_minimum_wage_tax_base_before_period":"0.00"
+		}
+	}`)
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/calculate", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusUnprocessableEntity || !strings.Contains(recorder.Body.String(), `"field":"prior_state.cumulative_insurance_pension_deduction_before_period"`) {
+		t.Fatalf("unexpected response: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }
 

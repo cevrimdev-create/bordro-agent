@@ -1,0 +1,909 @@
+{
+  "schema_version": "2",
+  "profile_id": "tr-private-4a",
+  "rule_set_version": "tr-2026.12",
+  "valid_from": "2026-01-01",
+  "valid_to": "2026-12-31",
+  "currency": "TRY",
+  "rounding": {
+    "money": "0.01",
+    "mode": "half_up"
+  },
+  "parameters": {
+    "monthly_gross_minimum_wage": "33030.00",
+    "daily_sgk_base_minimum": "1101.00",
+    "daily_sgk_base_maximum": "9909.00",
+    "employee_sgk_rate": "0.14",
+    "employee_unemployment_rate": "0.01",
+    "employer_long_term_rate": "0.12",
+    "employer_health_rate": "0.075",
+    "employer_short_term_rate": "0.0225",
+    "employer_unemployment_rate": "0.02",
+    "stamp_tax_rate": "0.00759"
+  },
+  "rule_refs": {
+    "employee_sgk": {
+      "id": "tr-2026.4a.employee_sgk",
+      "source_id": "sgk-rates-2026"
+    },
+    "employee_unemployment": {
+      "id": "tr-2026.4a.employee_unemployment",
+      "source_id": "sgk-rates-2026"
+    },
+    "employer_long_term": {
+      "id": "tr-2026.4a.employer.long_term",
+      "source_id": "sgk-rates-2026"
+    },
+    "employer_health": {
+      "id": "tr-2026.4a.employer.health",
+      "source_id": "sgk-rates-2026"
+    },
+    "employer_short_term": {
+      "id": "tr-2026.4a.employer.short_term",
+      "source_id": "sgk-rates-2026"
+    },
+    "employer_unemployment": {
+      "id": "tr-2026.4a.employer.unemployment",
+      "source_id": "sgk-rates-2026"
+    },
+    "employer_total_cost": {
+      "id": "tr-2026.4a.employer.total_cost",
+      "source_id": "sgk-rates-2026"
+    },
+    "income_tax": {
+      "id": "tr-2026.4a.income_tax",
+      "source_id": "gib-income-tax-2026"
+    },
+    "minimum_wage_income_tax_exemption": {
+      "id": "tr-2026.minimum_wage.income_tax_exemption",
+      "source_id": "gib-minimum-wage-2026"
+    },
+    "stamp_tax": {
+      "id": "tr-2026.4a.stamp_tax",
+      "source_id": "gib-stamp-tax-2026"
+    },
+    "minimum_wage_stamp_tax_exemption": {
+      "id": "tr-2026.minimum_wage.stamp_tax_exemption",
+      "source_id": "gib-minimum-wage-2026"
+    }
+  },
+  "earning_types": [
+    {
+      "code": "base_salary",
+      "description": "Aylık brüt ücret",
+      "quantity_unit": "payment",
+      "cash_payable": true,
+      "base_treatments": {
+        "sgk": { "kind": "included" },
+        "income_tax": { "kind": "included" },
+        "stamp_tax": { "kind": "included" }
+      },
+      "employer_cost": true,
+      "rule_id": "tr-2026.4a.earning.base_salary",
+      "source_id": "sgk-pek-2026"
+    },
+    {
+      "code": "gross_bonus",
+      "description": "Brüt prim/ikramiye",
+      "quantity_unit": "payment",
+      "cash_payable": true,
+      "base_treatments": {
+        "sgk": { "kind": "included" },
+        "income_tax": { "kind": "included" },
+        "stamp_tax": { "kind": "included" }
+      },
+      "employer_cost": true,
+      "rule_id": "tr-2026.4a.earning.gross_bonus",
+      "source_id": "sgk-pek-2026"
+    },
+    {
+      "code": "overtime_pay",
+      "description": "Çağıran sistemce hesaplanmış brüt fazla çalışma ücreti",
+      "quantity_unit": "hour",
+      "cash_payable": true,
+      "base_treatments": {
+        "sgk": { "kind": "included" },
+        "income_tax": { "kind": "included" },
+        "stamp_tax": { "kind": "included" }
+      },
+      "employer_cost": true,
+      "rule_id": "tr-2026.4857.41.earning.overtime_pay",
+      "source_id": "csgb-labor-law-4857",
+      "additional_source_ids": [
+        "sgk-pek-2026",
+        "gib-wage-income-2026",
+        "gib-stamp-tax-2026"
+      ]
+    },
+    {
+      "code": "derived_overtime_pay",
+      "description": "Puantaj politikasından türetilen brüt fazla çalışma ücreti",
+      "quantity_unit": "payment",
+      "cash_payable": true,
+      "base_treatments": {
+        "sgk": { "kind": "included" },
+        "income_tax": { "kind": "included" },
+        "stamp_tax": { "kind": "included" }
+      },
+      "employer_cost": true,
+      "rule_id": "tr-2026.4857.41.earning.derived_overtime_pay",
+      "source_id": "csgb-overtime-regulation",
+      "additional_source_ids": ["sgk-pek-2026", "gib-wage-income-2026", "gib-stamp-tax-2026"]
+    },
+    {
+      "code": "derived_extra_hours_pay",
+      "description": "Puantaj politikasından türetilen brüt fazla sürelerle çalışma ücreti",
+      "quantity_unit": "payment",
+      "cash_payable": true,
+      "base_treatments": {
+        "sgk": { "kind": "included" },
+        "income_tax": { "kind": "included" },
+        "stamp_tax": { "kind": "included" }
+      },
+      "employer_cost": true,
+      "rule_id": "tr-2026.4857.41.earning.derived_extra_hours_pay",
+      "source_id": "csgb-overtime-regulation",
+      "additional_source_ids": ["sgk-pek-2026", "gib-wage-income-2026", "gib-stamp-tax-2026"]
+    },
+    {
+      "code": "meal_allowance_cash",
+      "description": "İşyerinde yemek verilmeyen çalışana nakden ödenen yemek bedeli",
+      "quantity_unit": "worked_day",
+      "cash_payable": true,
+      "base_treatments": {
+        "sgk": {
+          "kind": "dated_per_unit_exemption",
+          "periods": [
+            {
+              "valid_from": "2026-01-01",
+              "valid_to": "2026-04-16",
+              "exemption_per_unit": "158.00"
+            },
+            {
+              "valid_from": "2026-04-17",
+              "valid_to": "2026-12-31",
+              "exemption_per_unit": "300.00"
+            }
+          ]
+        },
+        "income_tax": {
+          "kind": "per_unit_exemption",
+          "exemption_per_unit": "300.00"
+        },
+        "stamp_tax": {
+          "kind": "per_unit_exemption",
+          "exemption_per_unit": "300.00"
+        }
+      },
+      "employer_cost": true,
+      "required_claim_facts": [
+        { "code": "workplace_meal_not_provided", "type": "boolean", "expected_boolean": true }
+      ],
+      "rule_id": "tr-2026.5510.80.earning.meal_allowance_cash",
+      "source_id": "tbmm-law-7577",
+      "additional_source_ids": [
+        "resmi-gazette-ssiy-2026-04-18",
+        "sgk-circular-2026-12",
+        "gib-wage-income-2026",
+        "gib-stamp-ruling-meal"
+      ]
+    },
+    {
+      "code": "meal_benefit_in_kind",
+      "description": "İşyerinde veya müştemilatında işverence ya da dışarıdan hizmet alınarak sağlanan yemek",
+      "quantity_unit": "worked_day",
+      "cash_payable": false,
+      "base_treatments": {
+        "sgk": { "kind": "excluded" },
+        "income_tax": { "kind": "excluded" },
+        "stamp_tax": { "kind": "excluded" }
+      },
+      "employer_cost": true,
+      "required_claim_facts": [
+        { "code": "workplace_or_annex_meal_service_provided", "type": "boolean", "expected_boolean": true }
+      ],
+      "rule_id": "tr-2026.5510.80.earning.meal_benefit_in_kind",
+      "source_id": "sgk-circular-2026-12",
+      "additional_source_ids": [
+        "resmi-gazette-ssiy-2026-04-18",
+        "gib-wage-income-2026",
+        "gib-stamp-ruling-meal"
+      ]
+    },
+    {
+      "code": "meal_card_in_kind",
+      "description": "İşyerinde yemek verilmeyen çalışana yemek kartı/çeki/kuponuyla sağlanan menfaat",
+      "quantity_unit": "worked_day",
+      "cash_payable": false,
+      "base_treatments": {
+        "sgk": {
+          "kind": "dated_per_unit_exemption",
+          "periods": [
+            {
+              "valid_from": "2026-01-01",
+              "valid_to": "2026-04-16",
+              "exemption_per_unit": "158.00"
+            },
+            {
+              "valid_from": "2026-04-17",
+              "valid_to": "2026-12-31",
+              "exemption_per_unit": "300.00"
+            }
+          ]
+        },
+        "income_tax": {
+          "kind": "per_unit_exemption",
+          "exemption_per_unit": "300.00"
+        },
+        "stamp_tax": {
+          "kind": "per_unit_exemption",
+          "exemption_per_unit": "300.00"
+        }
+      },
+      "employer_cost": true,
+      "required_claim_facts": [
+        { "code": "workplace_meal_not_provided", "type": "boolean", "expected_boolean": true },
+        { "code": "food_use_restricted", "type": "boolean", "expected_boolean": true },
+        { "code": "expense_documented", "type": "boolean", "expected_boolean": true }
+      ],
+      "rule_id": "tr-2026.5510.80.gvk23.8.earning.meal_card_in_kind",
+      "source_id": "tbmm-law-7577",
+      "additional_source_ids": [
+        "resmi-gazette-ssiy-2026-04-18",
+        "sgk-circular-2026-12",
+        "gib-wage-income-2026",
+        "gib-stamp-ruling-meal"
+      ]
+    },
+    {
+      "code": "transport_allowance_cash",
+      "description": "Çalışana nakden ödenen işe geliş-gidiş yol yardımı",
+      "quantity_unit": "worked_day",
+      "cash_payable": true,
+      "base_treatments": {
+        "sgk": { "kind": "included" },
+        "income_tax": { "kind": "included" },
+        "stamp_tax": { "kind": "included" }
+      },
+      "employer_cost": true,
+      "rule_id": "tr-2026.earning.transport_allowance_cash",
+      "source_id": "sgk-pek-2026",
+      "additional_source_ids": [
+        "gib-wage-income-2026",
+        "gib-stamp-tax-2026"
+      ]
+    },
+    {
+      "code": "transport_service_in_kind",
+      "description": "İşveren tarafından toplu taşıma servisi olarak sağlanan ayni menfaat",
+      "quantity_unit": "worked_day",
+      "cash_payable": false,
+      "base_treatments": {
+        "sgk": { "kind": "excluded" },
+        "income_tax": { "kind": "excluded" },
+        "stamp_tax": { "kind": "excluded" }
+      },
+      "employer_cost": true,
+      "rule_id": "tr-2026.earning.transport_service_in_kind",
+      "source_id": "gib-wage-income-2026",
+      "additional_source_ids": [
+        "sgk-pek-2026"
+      ]
+    },
+    {
+      "code": "transport_card_in_kind",
+      "description": "Fiilen çalışılan gün için toplu taşıma kartı/biletiyle sağlanan KDV hariç ulaşım menfaati",
+      "quantity_unit": "worked_day",
+      "maximum_unit_amount": "158.00",
+      "cash_payable": false,
+      "base_treatments": {
+        "sgk": { "kind": "excluded" },
+        "income_tax": {
+          "kind": "per_unit_exemption",
+          "exemption_per_unit": "158.00"
+        },
+        "stamp_tax": {
+          "kind": "per_unit_exemption",
+          "exemption_per_unit": "158.00"
+        }
+      },
+      "employer_cost": true,
+      "required_claim_facts": [
+        { "code": "employer_transport_service_not_provided", "type": "boolean", "expected_boolean": true },
+        { "code": "public_transport_use_restricted", "type": "boolean", "expected_boolean": true },
+        { "code": "expense_documented", "type": "boolean", "expected_boolean": true },
+        { "code": "amount_excludes_deductible_vat", "type": "boolean", "expected_boolean": true }
+      ],
+      "rule_id": "tr-2026.gvk23.10.earning.transport_card_in_kind",
+      "source_id": "gib-wage-income-2026",
+      "additional_source_ids": [
+        "gib-income-tax-311",
+        "gib-stamp-ruling-transport",
+        "sgk-pek-2026"
+      ]
+    }
+  ],
+  "income_tax_deduction_limits": {
+    "monthly_gross_wage_rate": "0.15",
+    "annual_minimum_wage_multiplier": 12,
+    "rule_id": "tr-2026.gvk.63.3.insurance.shared_limits",
+    "source_id": "gib-life-personal-insurance-2026"
+  },
+  "income_tax_deductions": [
+    {
+      "code": "employee_private_health_insurance",
+      "description": "Çalışanın kendisi, eşi veya küçük çocuğu için ödediği özel sağlık sigortası primi",
+      "kind": "employee_insurance_premium",
+      "eligible_rate": "1.00",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        { "code": "insured_relation", "type": "enum", "allowed_values": ["self", "spouse", "minor_child"] },
+        { "code": "turkey_resident_insurer_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "premium_period_matches_payroll_month", "type": "boolean", "expected_boolean": true },
+        { "code": "premium_paid_by_period_end", "type": "boolean", "expected_boolean": true },
+        { "code": "payment_document_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "payment_document_submitted_in_period", "type": "boolean", "expected_boolean": true },
+        { "code": "no_duplicate_deduction", "type": "boolean", "expected_boolean": true }
+      ],
+      "rule_id": "tr-2026.gvk.63.3.employee_private_health",
+      "source_id": "gib-life-personal-insurance-2026"
+    },
+    {
+      "code": "employee_life_insurance_savings",
+      "description": "Çalışanın kendisi, eşi veya küçük çocuğu için ödediği birikim primli hayat sigortası primi",
+      "kind": "employee_insurance_premium",
+      "eligible_rate": "0.50",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        { "code": "insured_relation", "type": "enum", "allowed_values": ["self", "spouse", "minor_child"] },
+        { "code": "turkey_resident_insurer_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "premium_period_matches_payroll_month", "type": "boolean", "expected_boolean": true },
+        { "code": "premium_paid_by_period_end", "type": "boolean", "expected_boolean": true },
+        { "code": "payment_document_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "payment_document_submitted_in_period", "type": "boolean", "expected_boolean": true },
+        { "code": "no_duplicate_deduction", "type": "boolean", "expected_boolean": true }
+      ],
+      "rule_id": "tr-2026.gvk.63.3.employee_life_savings",
+      "source_id": "gib-life-personal-insurance-2026"
+    },
+    {
+      "code": "employee_personal_insurance_other",
+      "description": "Çalışanın kendisi, eşi veya küçük çocuğu için ödediği ölüm, kaza, hastalık, engellilik, işsizlik, analık, doğum veya tahsil şahıs sigortası primi",
+      "kind": "employee_insurance_premium",
+      "eligible_rate": "1.00",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        { "code": "insured_relation", "type": "enum", "allowed_values": ["self", "spouse", "minor_child"] },
+        { "code": "turkey_resident_insurer_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "premium_period_matches_payroll_month", "type": "boolean", "expected_boolean": true },
+        { "code": "premium_paid_by_period_end", "type": "boolean", "expected_boolean": true },
+        { "code": "payment_document_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "payment_document_submitted_in_period", "type": "boolean", "expected_boolean": true },
+        { "code": "no_duplicate_deduction", "type": "boolean", "expected_boolean": true }
+      ],
+      "rule_id": "tr-2026.gvk.63.3.employee_personal_other",
+      "source_id": "gib-life-personal-insurance-2026"
+    }
+  ],
+  "employer_benefit_limits": {
+    "sgk_exemption_minimum_wage_rate": "0.30",
+    "allowed_tax_allocation_priorities": [
+      "wage_deductions_first",
+      "employer_pension_first"
+    ],
+    "rule_id": "tr-2026.sgk.80.employer_health_pension.shared_exemption",
+    "source_id": "sgk-pek-2026"
+  },
+  "employer_benefits": [
+    {
+      "code": "employer_private_health_insurance",
+      "description": "İşveren tarafından çalışan adına ödenen özel sağlık sigortası primi",
+      "kind": "employer_private_health_insurance",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        { "code": "insured_relation", "type": "enum", "allowed_values": ["self", "spouse", "minor_child"] },
+        { "code": "employer_payment_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "turkey_resident_insurer_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "premium_period_matches_payroll_month", "type": "boolean", "expected_boolean": true },
+        { "code": "payment_document_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "no_duplicate_deduction", "type": "boolean", "expected_boolean": true }
+      ],
+      "rule_id": "tr-2026.gvk.61.63.employer_private_health",
+      "source_id": "gib-life-personal-insurance-2026",
+      "additional_source_ids": ["sgk-pek-2026"]
+    },
+    {
+      "code": "employer_pension_contribution",
+      "description": "İşveren tarafından çalışan adına bireysel emeklilik sistemine ödenen katkı payı",
+      "kind": "employer_pension_contribution",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        { "code": "employee_beneficiary_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "employer_payment_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "turkey_resident_pension_company_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "contribution_period_matches_payroll_month", "type": "boolean", "expected_boolean": true },
+        { "code": "business_deduction_eligibility_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "no_duplicate_deduction", "type": "boolean", "expected_boolean": true }
+      ],
+      "rule_id": "tr-2026.gvk.40.9.employer_pension",
+      "source_id": "gib-life-personal-insurance-2026",
+      "additional_source_ids": ["sgk-pek-2026"]
+    }
+  ],
+  "post_tax_deduction_limits": {
+    "ordinary_garnishment_maximum_net_rate": "0.25",
+    "rule_id": "tr-2026.labor.35.ordinary_garnishment_limit",
+    "source_id": "csgb-labor-law-4857"
+  },
+  "post_tax_deductions": [
+    {
+      "code": "alimony_order",
+      "description": "Doğrulanmış nafaka emrine dayalı net ücret kesintisi",
+      "kind": "alimony",
+      "priority_group": 0,
+      "allowed_calculation_kinds": ["amount", "rate"],
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        { "code": "active_order_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "amount_or_rate_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "priority_verified", "type": "boolean", "expected_boolean": true }
+      ],
+      "rule_id": "tr-2026.labor.35.alimony_order",
+      "source_id": "csgb-labor-law-4857"
+    },
+    {
+      "code": "ordinary_wage_garnishment",
+      "description": "4857 sayılı Kanun kapsamındaki doğrulanmış adi ücret haczi",
+      "kind": "ordinary_garnishment",
+      "priority_group": 1,
+      "allowed_calculation_kinds": ["amount", "rate"],
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        { "code": "active_order_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "amount_or_rate_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "priority_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "employee_subject_to_labor_law_4857", "type": "boolean", "expected_boolean": true }
+      ],
+      "rule_id": "tr-2026.labor.35.ordinary_wage_garnishment",
+      "source_id": "csgb-labor-law-4857"
+    },
+    {
+      "code": "advance_repayment",
+      "description": "Doğrulanmış çalışan avans bakiyesi geri ödemesi",
+      "kind": "advance_repayment",
+      "priority_group": 2,
+      "allowed_calculation_kinds": ["amount"],
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        { "code": "employee_written_authorization_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "outstanding_balance_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "deduction_authorized_for_period", "type": "boolean", "expected_boolean": true }
+      ],
+      "rule_id": "tr-2026.payroll.advance_repayment",
+      "source_id": "csgb-labor-law-4857"
+    },
+    {
+      "code": "authorized_private_deduction",
+      "description": "Çalışanın yazılı olarak yetkilendirdiği özel net ücret kesintisi",
+      "kind": "private_deduction",
+      "priority_group": 3,
+      "allowed_calculation_kinds": ["amount"],
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        { "code": "employee_written_authorization_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "deduction_amount_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "deduction_authorized_for_period", "type": "boolean", "expected_boolean": true }
+      ],
+      "rule_id": "tr-2026.payroll.authorized_private_deduction",
+      "source_id": "csgb-labor-law-4857"
+    }
+  ],
+  "timekeeping_policy": {
+    "salary_month_days": 30,
+    "monthly_normal_hours": 225,
+    "overtime_pay_multiplier": "1.50",
+    "extra_hours_pay_multiplier": "1.25",
+    "annual_overtime_maximum_minutes": 16200,
+    "base_salary_earning_code": "base_salary",
+    "overtime_earning_code": "derived_overtime_pay",
+    "extra_hours_earning_code": "derived_extra_hours_pay",
+    "rule_id": "tr-2026.4857.41.timekeeping_derivation",
+    "source_id": "csgb-overtime-regulation",
+    "additional_source_ids": ["csgb-labor-law-4857", "sgk-puantaj-2023"]
+  },
+  "retroactive_sgk_policy": {
+    "wage_uses_earning_period": true,
+    "non_wage_following_months": 2,
+    "rule_id": "tr-2026.5510.80.retroactive_sgk_allocation",
+    "source_id": "sgk-pek-2026"
+  },
+  "incentives": [
+    {
+      "code": "sgk_employer_2_points",
+      "description": "İmalat dışı özel sektör için işveren MYÖ primi 2 puan indirimi",
+      "kind": "employer_long_term_rate_reduction",
+      "rate": "0.02",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "requires_manufacturing": false,
+      "mutually_exclusive_group": "employer_long_term_rate_reduction",
+      "rule_id": "tr-2026.incentive.sgk.employer.long_term.2_points",
+      "source_id": "sgk-incentives-2026"
+    },
+    {
+      "code": "sgk_employer_5_points_manufacturing",
+      "description": "İmalat sektörü için işveren MYÖ primi 5 puan indirimi",
+      "kind": "employer_long_term_rate_reduction",
+      "rate": "0.05",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "requires_manufacturing": true,
+      "mutually_exclusive_group": "employer_long_term_rate_reduction",
+      "rule_id": "tr-2026.incentive.sgk.employer.long_term.5_points_manufacturing",
+      "source_id": "sgk-incentives-2026"
+    },
+    {
+      "code": "sgk_06111",
+      "description": "4447 Geçici 10 (06111) kapsamında kalan işveren SGK payı desteği",
+      "kind": "employer_premium_remaining_balance_coverage",
+      "applies_to": [
+        "employer_long_term",
+        "employer_health",
+        "employer_short_term"
+      ],
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        { "code": "hire_date_in_legal_window", "type": "boolean", "expected_boolean": true },
+        { "code": "age_over_18_at_hire", "type": "boolean", "expected_boolean": true },
+        { "code": "unemployed_previous_six_months", "type": "boolean", "expected_boolean": true },
+        { "code": "additional_to_average_headcount", "type": "boolean", "expected_boolean": true },
+        { "code": "actually_worked", "type": "boolean", "expected_boolean": true },
+        { "code": "eligible_insurance_document_type", "type": "boolean", "expected_boolean": true },
+        { "code": "declaration_submitted_on_time", "type": "boolean", "expected_boolean": true },
+        { "code": "premiums_paid_on_time", "type": "boolean", "expected_boolean": true },
+        {
+          "code": "sgk_debt_status",
+          "type": "enum",
+          "allowed_values": ["clear", "restructured_current"]
+        },
+        { "code": "no_unregistered_employment_finding", "type": "boolean", "expected_boolean": true },
+        { "code": "support_period_active", "type": "boolean", "expected_boolean": true }
+      ],
+      "mutually_exclusive_group": "sgk_06111_remaining_balance_coverage",
+      "rule_id": "tr-2026.incentive.4447.temporary_10.06111",
+      "source_id": "sgk-incentives-2026",
+      "additional_source_ids": ["sgk-circular-2011-45"]
+    },
+    {
+      "code": "sgk_5746_15746",
+      "description": "5746/15746 kapsamında normal puan indirimi sonrası uygun PEK'e ait kalan işveren sigorta primi payının yarısı",
+      "kind": "employer_premium_remaining_balance_rate_coverage",
+      "applies_to": [
+        "employer_long_term",
+        "employer_health",
+        "employer_short_term"
+      ],
+      "rate": "0.50",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        {
+          "code": "eligibility_basis",
+          "type": "enum",
+          "allowed_values": [
+            "4691_technology_development_zone",
+            "5746_tubitak_supported_project",
+            "5746_research_design_center",
+            "5746_other_eligible_project"
+          ]
+        },
+        {
+          "code": "personnel_type",
+          "type": "enum",
+          "allowed_values": ["research", "design", "support"]
+        },
+        { "code": "personnel_eligibility_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "eligible_premium_base_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "actually_worked", "type": "boolean", "expected_boolean": true },
+        { "code": "support_personnel_limit_satisfied", "type": "boolean", "expected_boolean": true },
+        { "code": "declaration_submitted_on_time", "type": "boolean", "expected_boolean": true },
+        { "code": "premiums_paid_on_time", "type": "boolean", "expected_boolean": true },
+        {
+          "code": "sgk_debt_status",
+          "type": "enum",
+          "allowed_values": ["clear", "restructured_current"]
+        },
+        { "code": "no_unregistered_employment_finding", "type": "boolean", "expected_boolean": true },
+        { "code": "support_period_active", "type": "boolean", "expected_boolean": true }
+      ],
+      "mutually_exclusive_group": "employer_social_remaining_balance_coverage",
+      "rule_id": "tr-2026.incentive.5746.15746",
+      "source_id": "sgk-incentives-2026"
+    }
+  ],
+  "wage_tax_incentives": [
+    {
+      "code": "technopark_4691",
+      "description": "4691 Teknoloji Geliştirme Bölgesi ücret gelir vergisi stopaj teşviki ve damga vergisi istisnası",
+      "kind": "withholding_relief",
+      "income_tax_relief_rate": "1.00",
+      "stamp_tax_exemption": true,
+      "gross_limit_minimum_wage_multiplier": 40,
+      "requires_technology_development_zone": true,
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        {
+          "code": "personnel_type",
+          "type": "enum",
+          "allowed_values": ["research", "design", "support"]
+        },
+        { "code": "zone_management_approval_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "eligible_work_allocation_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "outside_zone_time_compliant", "type": "boolean", "expected_boolean": true },
+        { "code": "support_personnel_limit_satisfied", "type": "boolean", "expected_boolean": true },
+        { "code": "no_double_benefit", "type": "boolean", "expected_boolean": true }
+      ],
+      "mutually_exclusive_group": "wage_research_regime",
+      "rule_id": "tr-2026.wage_tax.4691.temporary_2",
+      "source_id": "gib-income-tax-331-2025",
+      "additional_source_ids": ["tbmm-law-7555", "gib-income-tax-311"]
+    },
+    {
+      "code": "rd_5746",
+      "description": "5746 Ar-Ge/tasarım ücret gelir vergisi stopaj teşviki ve damga vergisi istisnası",
+      "kind": "withholding_relief",
+      "income_tax_relief_rate_fact": "qualification_band",
+      "income_tax_relief_rates": {
+        "doctoral_or_supported_masters": "0.95",
+        "masters_or_supported_bachelors": "0.90",
+        "other": "0.80"
+      },
+      "stamp_tax_exemption": true,
+      "gross_limit_minimum_wage_multiplier": 40,
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        {
+          "code": "eligibility_basis",
+          "type": "enum",
+          "allowed_values": [
+            "tubitak_supported_project",
+            "research_design_center",
+            "other_5746_eligible_project"
+          ]
+        },
+        {
+          "code": "personnel_type",
+          "type": "enum",
+          "allowed_values": ["research", "design", "support"]
+        },
+        {
+          "code": "qualification_band",
+          "type": "enum",
+          "allowed_values": [
+            "doctoral_or_supported_masters",
+            "masters_or_supported_bachelors",
+            "other"
+          ]
+        },
+        { "code": "project_or_center_approval_active", "type": "boolean", "expected_boolean": true },
+        { "code": "eligible_work_allocation_verified", "type": "boolean", "expected_boolean": true },
+        { "code": "support_personnel_limit_satisfied", "type": "boolean", "expected_boolean": true },
+        { "code": "public_employee_excluded", "type": "boolean", "expected_boolean": true },
+        { "code": "no_double_benefit", "type": "boolean", "expected_boolean": true }
+      ],
+      "mutually_exclusive_group": "wage_research_regime",
+      "rule_id": "tr-2026.wage_tax.5746.3.2",
+      "source_id": "gib-5746-series-10-2025",
+      "additional_source_ids": ["gib-5746-series-11-2025", "tbmm-law-7555", "gib-income-tax-311"]
+    }
+  ],
+  "employer_supports": [
+    {
+      "code": "minimum_wage_support_2026",
+      "description": "5510 Geçici 112 kapsamında 2026 asgari ücret desteği",
+      "kind": "per_allocated_eligible_premium_day_credit",
+      "unit": "eligible_premium_day",
+      "unit_amount": "42.33",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "required_claim_facts": [
+        {
+          "code": "eligibility_basis",
+          "type": "enum",
+          "allowed_values": [
+            "existing_standard_1300",
+            "existing_collective_agreement_2600",
+            "existing_lignite_hard_coal_3467",
+            "new_2026_workplace_no_threshold"
+          ]
+        },
+        { "code": "allocated_days_reconciled_with_workplace_total", "type": "boolean", "expected_boolean": true },
+        { "code": "not_5335_public_entity", "type": "boolean", "expected_boolean": true },
+        { "code": "declaration_submitted_on_time", "type": "boolean", "expected_boolean": true },
+        { "code": "premiums_paid_on_time", "type": "boolean", "expected_boolean": true },
+        {
+          "code": "sgk_debt_status",
+          "type": "enum",
+          "allowed_values": ["clear", "restructured_current"]
+        },
+        { "code": "minimum_employee_count_condition_satisfied", "type": "boolean", "expected_boolean": true },
+        { "code": "no_unregistered_employment_finding", "type": "boolean", "expected_boolean": true },
+        { "code": "no_fake_insured_finding", "type": "boolean", "expected_boolean": true },
+        {
+          "code": "earnings_understatement_status",
+          "type": "enum",
+          "allowed_values": ["none", "corrected_within_notice_period"]
+        }
+      ],
+      "rule_id": "tr-2026.support.minimum_wage.5510.temporary_112",
+      "source_id": "sgk-incentives-2026",
+      "additional_source_ids": ["tbmm-law-7573"]
+    }
+  ],
+  "income_tax_brackets": [
+    {
+      "up_to": "190000.00",
+      "rate": "0.15",
+      "rule_id": "tr-2026.income_tax.wage_bracket.1",
+      "source_id": "gib-income-tax-2026"
+    },
+    {
+      "up_to": "400000.00",
+      "rate": "0.20",
+      "rule_id": "tr-2026.income_tax.wage_bracket.2",
+      "source_id": "gib-income-tax-2026"
+    },
+    {
+      "up_to": "1500000.00",
+      "rate": "0.27",
+      "rule_id": "tr-2026.income_tax.wage_bracket.3",
+      "source_id": "gib-income-tax-2026"
+    },
+    {
+      "up_to": "5300000.00",
+      "rate": "0.35",
+      "rule_id": "tr-2026.income_tax.wage_bracket.4",
+      "source_id": "gib-income-tax-2026"
+    },
+    {
+      "up_to": null,
+      "rate": "0.40",
+      "rule_id": "tr-2026.income_tax.wage_bracket.5",
+      "source_id": "gib-income-tax-2026"
+    }
+  ],
+  "sources": [
+    {
+      "id": "csgb-minimum-wage-2026",
+      "url": "https://www.csgb.gov.tr/tr/haberler/2026-yilinda-gecerli-olacak-yeni-asgari-ucret-28-bin-75-lira-olarak-belirlendi/",
+      "retrieved_at": "2026-07-31"
+    },
+    {
+      "id": "csgb-labor-law-4857",
+      "url": "https://www.csgb.gov.tr/Media/crldhi51/4857-say%C4%B1l%C4%B1-i%C5%9F-kanunu.pdf",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "csgb-overtime-regulation",
+      "url": "https://www.csgb.gov.tr/Media/gekgpqcm/i%C5%9F-kanununa-ili%C5%9Fkin-fazla-%C3%A7al%C4%B1%C5%9Fma-ve-fazla-s%C3%BCrelerle-%C3%A7al%C4%B1%C5%9Fma-y%C3%B6netmeli%C4%9Fi.pdf",
+      "retrieved_at": "2026-08-03"
+    },
+    {
+      "id": "sgk-puantaj-2023",
+      "url": "https://www.sgk.gov.tr/Duyuru/Detay/07-Puantaj-Kayitlari-Eksik-Gun-Nedeninin-0-Gun-ve-0-Kazancli-Bildirimler-Icin-Secilememesi-2023-11-20-04-29-06",
+      "retrieved_at": "2026-08-03"
+    },
+    {
+      "id": "sgk-rates-2026",
+      "url": "https://www.sgk.gov.tr/Content/Post/c7812ea8-5087-413f-aeb5-d3c1d153e11a/Isveren-Prim-Oranlari-2026-01-13-04-52-38",
+      "retrieved_at": "2026-07-31"
+    },
+    {
+      "id": "sgk-pek-2026",
+      "url": "https://www.sgk.gov.tr/Content/Post/2e0c9e1a-2cfe-4456-af10-49d3de0c58ba/Prime-Esas-Kazanc-Miktarlari-2026-01-14-10-35-39",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "gib-wage-income-2026",
+      "url": "https://www.gib.gov.tr/vergi-konulari/1_bireysel/11_ucret_geliri/11",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "gib-life-personal-insurance-2026",
+      "url": "https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Ffileadmin%2Fbeyannamerehberi%2F2026%2F2026_hayatsahis_sigortaprim.pdf",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "gib-income-tax-311",
+      "url": "https://www.gib.gov.tr/mevzuat/kanun/433/teblig/6679",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "gib-stamp-ruling-meal",
+      "url": "https://gib.gov.tr/mevzuat/kanun/438/ozelge/38543",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "gib-stamp-ruling-transport",
+      "url": "https://gib.gov.tr/mevzuat/kanun/438/ozelge/34273",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "gib-minimum-wage-2026",
+      "url": "https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Fyardim-kaynaklar%2Fyararli-bilgiler%2FAsgariUcrettenYapilanKesintiler.pdf",
+      "retrieved_at": "2026-07-31"
+    },
+    {
+      "id": "gib-income-tax-2026",
+      "url": "https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Fyardim-kaynaklar%2Fyararli-bilgiler%2Fgelir-vergisi-tarifeleri%2Fgelir-vergisi-tarifesi-2026.pdf",
+      "retrieved_at": "2026-07-31"
+    },
+    {
+      "id": "gib-stamp-tax-2026",
+      "url": "https://cdn.gib.gov.tr/api/gibportal-file/file/getFile?objectKey=MEVZUAT_TEBLIGLER%2FUNIVERSAL%2F2025%2F488_Tablo1_01102025.pdf",
+      "retrieved_at": "2026-07-31"
+    },
+    {
+      "id": "sgk-incentives-2026",
+      "url": "https://www.sgk.gov.tr/Content/Post/c52f99f0-da6c-4029-9b9a-a0d6f96a6a42/Guncel-Sigorta-Primi-Tesvik-Destek-ve-Indirimleri-2026-01-12-03-04-11",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "sgk-circular-2011-45",
+      "url": "https://destekal.sgk.gov.tr/dokumanlar/2011-45.pdf",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "tbmm-law-7577",
+      "url": "https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/b462ed83-523b-4301-a0ba-e50b92580ea7.htm",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "resmi-gazette-ssiy-2026-04-18",
+      "url": "https://www.resmigazete.gov.tr/eskiler/2026/04/20260418.pdf",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "sgk-circular-2026-12",
+      "url": "https://www.lexpera.com.tr/resmi-gazete/metin/yemek-bedeli-konulu-07-05-2026-tarihli-ve-2026-12-sayili-genelge",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "tbmm-law-7573",
+      "url": "https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/bdf52380-b42e-40d5-b616-97b8bdbeaccd.htm",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "gib-income-tax-331-2025",
+      "url": "https://gib.gov.tr/mevzuat/kanun/433/teblig/11821",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "gib-5746-series-10-2025",
+      "url": "https://gib.gov.tr/mevzuat/kanun/485/teblig/11822",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "gib-5746-series-11-2025",
+      "url": "https://www.gib.gov.tr/duyuru-arsivi/guncel/14248_5746_sayili_arastirma%2C_gelistirme_ve_tasarim_faaliyetlerinin_desteklenmesi_hakkinda_kanun_genel_tebligi_seri_no%3A_5nde__degisiklik_yapilmasina_dair_teblig_seri__no%3A_11_492025_tarihli_ve_33007_sayili_resmi_gazetede_yayimlandi",
+      "retrieved_at": "2026-08-01"
+    },
+    {
+      "id": "tbmm-law-7555",
+      "url": "https://www.tbmm.gov.tr/Yasama/Kanun/5a14c1d6-1b51-4d39-91a5-019778a4aa23",
+      "retrieved_at": "2026-08-01"
+    }
+  ]
+}
