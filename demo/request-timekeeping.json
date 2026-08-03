@@ -1,0 +1,44 @@
+{
+  "profile_id": "tr-private-4a",
+  "rule_set_version": "tr-2026.12",
+  "period": "2026-07",
+  "payment_date": "2026-07-31",
+  "company": {
+    "sector": "other",
+    "manufacturing": false,
+    "technology_development_zone": false,
+    "research_design_center": false
+  },
+  "employee": {
+    "opaque_id": "demo-timekeeping-employee",
+    "insurance_profile": "4a",
+    "days": 25,
+    "hours": 150,
+    "retired_or_sgdp": false
+  },
+  "earnings": [],
+  "timekeeping": {
+    "monthly_gross_salary": "60000.00",
+    "worked_days": 20,
+    "paid_days": 25,
+    "unpaid_days": 5,
+    "overtime_minutes": 600,
+    "extra_hours_minutes": 120,
+    "prior_annual_overtime_minutes": 1200,
+    "attendance_confirmed": true,
+    "overtime_classification_confirmed": true
+  },
+  "income_tax_deductions": [],
+  "employer_benefits": [],
+  "post_tax_deductions": [],
+  "incentives": [],
+  "wage_tax_incentives": [],
+  "employer_supports": [],
+  "prior_state": {
+    "year": 2026,
+    "as_of_period": "",
+    "cumulative_income_tax_base_before_period": "0.00",
+    "cumulative_minimum_wage_tax_base_before_period": "0.00",
+    "cumulative_insurance_pension_deduction_before_period": "0.00"
+  }
+}

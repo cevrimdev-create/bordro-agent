@@ -1,0 +1,14 @@
+{
+  "profile_id": "tr-private-4a",
+  "rule_set_version": "tr-2026.12",
+  "payment_kind": "non_wage",
+  "amount": "50000.00",
+  "earning_period": "",
+  "payment_period": "2026-09",
+  "eligibility_confirmed": true,
+  "periods": [
+    {"period": "2026-09", "premium_days": 30, "existing_sgk_base": "290000.00"},
+    {"period": "2026-10", "premium_days": 0, "existing_sgk_base": "0.00"},
+    {"period": "2026-11", "premium_days": 30, "existing_sgk_base": "274540.00"}
+  ]
+}

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Bordro Agent API",
-    "version": "0.9.0",
+    "version": "0.13.0",
     "description": "Stateless, config-driven Türkiye payroll calculation API. The current service has no built-in authentication and must be placed behind a trusted gateway before public deployment."
   },
   "paths": {
@@ -178,6 +178,47 @@
           }
         }
       }
+    },
+    "/v1/allocate-retroactive-sgk": {
+      "post": {
+        "operationId": "allocateRetroactiveSGK",
+        "summary": "Allocate verified retroactive SGK earnings across explicit period capacities",
+        "description": "This endpoint does not amend declarations or retain payroll history. The caller supplies authoritative period days and existing SGK bases.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RetroactiveSGKAllocationInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful deterministic period allocation",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RetroactiveSGKAllocationResult" }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed, non-singular or unknown-field JSON body",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "415": {
+            "description": "Content-Type is not application/json",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "422": {
+            "description": "Payment classification or period-capacity validation failed",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "500": {
+            "description": "Unexpected allocation failure",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -195,6 +236,11 @@
         "examples": [
           "0.95"
         ]
+      },
+      "Multiplier": {
+        "type": "string",
+        "pattern": "^[0-9]+(\\.[0-9]{1,6})?$",
+        "examples": ["1.5"]
       },
       "ClaimFactValue": {
         "oneOf": [
@@ -426,6 +472,57 @@
           }
         }
       },
+      "EmployerBenefitClaim": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "eligibility_confirmed",
+          "amount"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "eligibility_confirmed": {
+            "type": "boolean"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "facts": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ClaimFactValue"
+            }
+          }
+        }
+      },
+      "PostTaxDeductionClaim": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "eligibility_confirmed",
+          "priority"
+        ],
+        "properties": {
+          "code": { "type": "string", "minLength": 1 },
+          "eligibility_confirmed": { "type": "boolean" },
+          "priority": { "type": "integer", "minimum": 1 },
+          "amount": { "$ref": "#/components/schemas/Money" },
+          "rate": { "$ref": "#/components/schemas/Rate" },
+          "facts": {
+            "type": "object",
+            "additionalProperties": { "$ref": "#/components/schemas/ClaimFactValue" }
+          }
+        },
+        "oneOf": [
+          { "required": ["amount"], "not": { "required": ["rate"] } },
+          { "required": ["rate"], "not": { "required": ["amount"] } }
+        ]
+      },
       "EmployerSupportClaim": {
         "type": "object",
         "additionalProperties": false,
@@ -453,6 +550,32 @@
               "$ref": "#/components/schemas/ClaimFactValue"
             }
           }
+        }
+      },
+      "TimekeepingInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "monthly_gross_salary",
+          "worked_days",
+          "paid_days",
+          "unpaid_days",
+          "overtime_minutes",
+          "extra_hours_minutes",
+          "prior_annual_overtime_minutes",
+          "attendance_confirmed",
+          "overtime_classification_confirmed"
+        ],
+        "properties": {
+          "monthly_gross_salary": { "$ref": "#/components/schemas/Money" },
+          "worked_days": { "type": "integer", "minimum": 0 },
+          "paid_days": { "type": "integer", "minimum": 1 },
+          "unpaid_days": { "type": "integer", "minimum": 0 },
+          "overtime_minutes": { "type": "integer", "minimum": 0 },
+          "extra_hours_minutes": { "type": "integer", "minimum": 0 },
+          "prior_annual_overtime_minutes": { "type": "integer", "minimum": 0 },
+          "attendance_confirmed": { "type": "boolean" },
+          "overtime_classification_confirmed": { "type": "boolean" }
         }
       },
       "PriorState": {
@@ -512,7 +635,7 @@
           "rule_set_version": {
             "type": "string",
             "examples": [
-              "tr-2026.08"
+              "tr-2026.12"
             ]
           },
           "period": {
@@ -531,10 +654,10 @@
           },
           "earnings": {
             "type": "array",
-            "minItems": 1,
             "items": {
               "$ref": "#/components/schemas/Earning"
-            }
+            },
+            "description": "May be empty when timekeeping generates base salary; caller-supplied ancillary earnings may coexist"
           },
           "income_tax_deductions": {
             "type": "array",
@@ -543,6 +666,33 @@
             },
             "default": [],
             "description": "Employee-paid insurance premiums verified by the caller; these reduce only the wage income-tax base"
+          },
+          "employer_benefits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployerBenefitClaim"
+            },
+            "default": [],
+            "description": "Actual net private-health or pension amount paid by the employer to the provider"
+          },
+          "tax_deduction_allocation_priority": {
+            "type": "string",
+            "enum": [
+              "wage_deductions_first",
+              "employer_pension_first"
+            ],
+            "description": "Required when employer_benefits is non-empty; selects the GIB-permitted allocation order for the shared monthly/annual tax limit"
+          },
+          "post_tax_deductions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PostTaxDeductionClaim"
+            },
+            "default": [],
+            "description": "Verified alimony, garnishment, advance or authorized private instructions applied after payroll taxes"
+          },
+          "timekeeping": {
+            "$ref": "#/components/schemas/TimekeepingInput"
           },
           "incentives": {
             "type": "array",
@@ -621,6 +771,48 @@
             "items": {
               "$ref": "#/components/schemas/EmployerSupportReconciliationInput"
             }
+          }
+        }
+      },
+      "RetroactiveSGKPeriodInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["period", "premium_days", "existing_sgk_base"],
+        "properties": {
+          "period": { "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$" },
+          "premium_days": { "type": "integer", "minimum": 0, "maximum": 30 },
+          "existing_sgk_base": { "$ref": "#/components/schemas/Money" }
+        }
+      },
+      "RetroactiveSGKAllocationInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "profile_id",
+          "rule_set_version",
+          "payment_kind",
+          "amount",
+          "earning_period",
+          "payment_period",
+          "eligibility_confirmed",
+          "periods"
+        ],
+        "properties": {
+          "profile_id": { "type": "string", "enum": ["tr-private-4a"] },
+          "rule_set_version": { "type": "string", "examples": ["tr-2026.12"] },
+          "payment_kind": { "type": "string", "enum": ["wage", "non_wage"] },
+          "amount": { "$ref": "#/components/schemas/Money" },
+          "earning_period": {
+            "type": "string",
+            "pattern": "^$|^[0-9]{4}-(0[1-9]|1[0-2])$",
+            "description": "Required for wage and empty for non_wage"
+          },
+          "payment_period": { "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$" },
+          "eligibility_confirmed": { "type": "boolean" },
+          "periods": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/components/schemas/RetroactiveSGKPeriodInput" }
           }
         }
       },
@@ -761,6 +953,122 @@
           }
         }
       },
+      "EmployerBenefitLineItem": {
+        "type": "object",
+        "required": [
+          "code",
+          "description",
+          "paid_amount",
+          "taxable_net_benefit_amount",
+          "grossed_up_wage_amount",
+          "gross_up_amount",
+          "sgk_exempt_amount",
+          "sgk_base_amount",
+          "wage_income_tax_deduction_amount",
+          "business_profit_deduction_amount",
+          "business_profit_unapplied_amount",
+          "rule_id",
+          "source_ids"
+        ],
+        "properties": {
+          "code": { "type": "string" },
+          "description": { "type": "string" },
+          "paid_amount": { "$ref": "#/components/schemas/Money" },
+          "taxable_net_benefit_amount": { "$ref": "#/components/schemas/Money" },
+          "grossed_up_wage_amount": { "$ref": "#/components/schemas/Money" },
+          "gross_up_amount": { "$ref": "#/components/schemas/Money" },
+          "sgk_exempt_amount": { "$ref": "#/components/schemas/Money" },
+          "sgk_base_amount": { "$ref": "#/components/schemas/Money" },
+          "wage_income_tax_deduction_amount": { "$ref": "#/components/schemas/Money" },
+          "business_profit_deduction_amount": { "$ref": "#/components/schemas/Money" },
+          "business_profit_unapplied_amount": { "$ref": "#/components/schemas/Money" },
+          "rule_id": { "type": "string" },
+          "source_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "PostTaxDeductionLineItem": {
+        "type": "object",
+        "required": [
+          "code",
+          "description",
+          "priority",
+          "calculation_kind",
+          "requested_amount",
+          "applied_amount",
+          "unapplied_amount",
+          "deduction_base",
+          "rule_id",
+          "source_ids"
+        ],
+        "properties": {
+          "code": { "type": "string" },
+          "description": { "type": "string" },
+          "priority": { "type": "integer", "minimum": 1 },
+          "calculation_kind": { "type": "string", "enum": ["amount", "rate"] },
+          "requested_amount": { "$ref": "#/components/schemas/Money" },
+          "applied_amount": { "$ref": "#/components/schemas/Money" },
+          "unapplied_amount": { "$ref": "#/components/schemas/Money" },
+          "deduction_base": { "$ref": "#/components/schemas/Money" },
+          "applied_rate": { "$ref": "#/components/schemas/Rate" },
+          "rule_id": { "type": "string" },
+          "source_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "TimekeepingDerivation": {
+        "type": "object",
+        "required": [
+          "monthly_gross_salary",
+          "worked_days",
+          "paid_days",
+          "paid_non_work_days",
+          "unpaid_days",
+          "daily_wage",
+          "normal_hourly_wage",
+          "base_salary_amount",
+          "overtime_minutes",
+          "overtime_pay_multiplier",
+          "overtime_pay_amount",
+          "extra_hours_minutes",
+          "extra_hours_pay_multiplier",
+          "extra_hours_pay_amount",
+          "prior_annual_overtime_minutes",
+          "next_annual_overtime_minutes",
+          "annual_overtime_maximum_minutes",
+          "generated_earning_codes",
+          "rule_id",
+          "source_ids"
+        ],
+        "properties": {
+          "monthly_gross_salary": { "$ref": "#/components/schemas/Money" },
+          "worked_days": { "type": "integer" },
+          "paid_days": { "type": "integer" },
+          "paid_non_work_days": { "type": "integer" },
+          "unpaid_days": { "type": "integer" },
+          "daily_wage": { "$ref": "#/components/schemas/Money" },
+          "normal_hourly_wage": { "$ref": "#/components/schemas/Money" },
+          "base_salary_amount": { "$ref": "#/components/schemas/Money" },
+          "overtime_minutes": { "type": "integer" },
+          "overtime_pay_multiplier": { "$ref": "#/components/schemas/Multiplier" },
+          "overtime_pay_amount": { "$ref": "#/components/schemas/Money" },
+          "extra_hours_minutes": { "type": "integer" },
+          "extra_hours_pay_multiplier": { "$ref": "#/components/schemas/Multiplier" },
+          "extra_hours_pay_amount": { "$ref": "#/components/schemas/Money" },
+          "prior_annual_overtime_minutes": { "type": "integer" },
+          "next_annual_overtime_minutes": { "type": "integer" },
+          "annual_overtime_maximum_minutes": { "type": "integer" },
+          "generated_earning_codes": { "type": "array", "items": { "type": "string" } },
+          "rule_id": { "type": "string" },
+          "source_ids": { "type": "array", "items": { "type": "string" } }
+        }
+      },
       "EmployerSupportLineItem": {
         "type": "object",
         "required": [
@@ -817,7 +1125,10 @@
           "stamp_tax_exempt",
           "stamp_tax_incentive_exempt",
           "stamp_tax_base",
-          "stamp_tax"
+          "stamp_tax",
+          "employer_benefit_gross_up",
+          "employer_benefit_settlement",
+          "employer_pension_business_deduction"
         ],
         "properties": {
           "sgk_raw": {
@@ -885,6 +1196,18 @@
           },
           "stamp_tax": {
             "$ref": "#/components/schemas/Money"
+          },
+          "employer_benefit_gross_up": {
+            "allOf": [{ "$ref": "#/components/schemas/Money" }],
+            "description": "Additional payroll gross above the taxable net employer benefit"
+          },
+          "employer_benefit_settlement": {
+            "allOf": [{ "$ref": "#/components/schemas/Money" }],
+            "description": "Taxable net provider payment removed after gross-up so employee cash net is preserved"
+          },
+          "employer_pension_business_deduction": {
+            "allOf": [{ "$ref": "#/components/schemas/Money" }],
+            "description": "Employer pension contribution allocated to the GVK 40/9 business-profit deduction"
           }
         }
       },
@@ -934,6 +1257,8 @@
           "gross_total",
           "earnings",
           "income_tax_deductions",
+          "employer_benefits",
+          "post_tax_deductions",
           "bases",
           "employee_deductions",
           "employer_costs",
@@ -941,6 +1266,7 @@
           "employer_tax_incentives",
           "employer_supports",
           "taxes",
+          "net_pay_before_post_tax_deductions",
           "net_pay",
           "next_state",
           "explanations",
@@ -984,6 +1310,21 @@
               "$ref": "#/components/schemas/IncomeTaxDeductionLineItem"
             }
           },
+          "employer_benefits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployerBenefitLineItem"
+            }
+          },
+          "post_tax_deductions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PostTaxDeductionLineItem"
+            }
+          },
+          "timekeeping": {
+            "$ref": "#/components/schemas/TimekeepingDerivation"
+          },
           "bases": {
             "$ref": "#/components/schemas/Bases"
           },
@@ -1025,6 +1366,10 @@
           },
           "net_pay": {
             "$ref": "#/components/schemas/Money"
+          },
+          "net_pay_before_post_tax_deductions": {
+            "allOf": [{ "$ref": "#/components/schemas/Money" }],
+            "description": "Employee cash net after payroll taxes and before ordered post-tax deductions"
           },
           "next_state": {
             "$ref": "#/components/schemas/PriorState"
@@ -1243,6 +1588,68 @@
           "source_id": {
             "type": "string"
           }
+        }
+      },
+      "RetroactiveSGKPeriodAllocation": {
+        "type": "object",
+        "required": [
+          "period",
+          "premium_days",
+          "maximum_sgk_base",
+          "existing_sgk_base",
+          "available_capacity",
+          "allocated_amount",
+          "resulting_sgk_base"
+        ],
+        "properties": {
+          "period": { "type": "string" },
+          "premium_days": { "type": "integer" },
+          "maximum_sgk_base": { "$ref": "#/components/schemas/Money" },
+          "existing_sgk_base": { "$ref": "#/components/schemas/Money" },
+          "available_capacity": { "$ref": "#/components/schemas/Money" },
+          "allocated_amount": { "$ref": "#/components/schemas/Money" },
+          "resulting_sgk_base": { "$ref": "#/components/schemas/Money" }
+        }
+      },
+      "RetroactiveSGKAllocationResult": {
+        "type": "object",
+        "required": [
+          "profile_id",
+          "rule_set_version",
+          "rule_set_sha256",
+          "payment_kind",
+          "amount",
+          "earning_period",
+          "payment_period",
+          "allocations",
+          "allocated_amount",
+          "unallocated_amount",
+          "allocation_status",
+          "explanations",
+          "warnings",
+          "rule_trace"
+        ],
+        "properties": {
+          "profile_id": { "type": "string" },
+          "rule_set_version": { "type": "string" },
+          "rule_set_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "payment_kind": { "type": "string", "enum": ["wage", "non_wage"] },
+          "amount": { "$ref": "#/components/schemas/Money" },
+          "earning_period": { "type": "string" },
+          "payment_period": { "type": "string" },
+          "allocations": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/RetroactiveSGKPeriodAllocation" }
+          },
+          "allocated_amount": { "$ref": "#/components/schemas/Money" },
+          "unallocated_amount": { "$ref": "#/components/schemas/Money" },
+          "allocation_status": {
+            "type": "string",
+            "enum": ["fully_allocated", "period_cap_exhausted"]
+          },
+          "explanations": { "type": "array", "items": { "type": "string" } },
+          "warnings": { "type": "array", "items": { "$ref": "#/components/schemas/Warning" } },
+          "rule_trace": { "type": "array", "items": { "$ref": "#/components/schemas/RuleTrace" } }
         }
       },
       "BatchCalculationTotals": {
@@ -1573,6 +1980,159 @@
           }
         }
       },
+      "EmployerBenefitLimitsCapability": {
+        "type": "object",
+        "required": [
+          "sgk_exemption_minimum_wage_rate",
+          "allowed_tax_allocation_priorities",
+          "rule_id",
+          "source_id"
+        ],
+        "properties": {
+          "sgk_exemption_minimum_wage_rate": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "allowed_tax_allocation_priorities": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "type": "string",
+              "enum": ["wage_deductions_first", "employer_pension_first"]
+            }
+          },
+          "rule_id": { "type": "string" },
+          "source_id": { "type": "string" }
+        }
+      },
+      "EmployerBenefitCapability": {
+        "type": "object",
+        "required": [
+          "code",
+          "description",
+          "kind",
+          "valid_from",
+          "valid_to",
+          "required_claim_facts",
+          "rule_id",
+          "source_ids"
+        ],
+        "properties": {
+          "code": { "type": "string" },
+          "description": { "type": "string" },
+          "kind": {
+            "type": "string",
+            "enum": ["employer_private_health_insurance", "employer_pension_contribution"]
+          },
+          "valid_from": { "type": "string", "format": "date" },
+          "valid_to": { "type": "string", "format": "date" },
+          "required_claim_facts": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ClaimFactCapability" }
+          },
+          "rule_id": { "type": "string" },
+          "source_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "PostTaxDeductionLimitsCapability": {
+        "type": "object",
+        "required": [
+          "ordinary_garnishment_maximum_net_rate",
+          "rule_id",
+          "source_id"
+        ],
+        "properties": {
+          "ordinary_garnishment_maximum_net_rate": { "$ref": "#/components/schemas/Rate" },
+          "rule_id": { "type": "string" },
+          "source_id": { "type": "string" }
+        }
+      },
+      "PostTaxDeductionCapability": {
+        "type": "object",
+        "required": [
+          "code",
+          "description",
+          "kind",
+          "priority_group",
+          "allowed_calculation_kinds",
+          "valid_from",
+          "valid_to",
+          "required_claim_facts",
+          "rule_id",
+          "source_ids"
+        ],
+        "properties": {
+          "code": { "type": "string" },
+          "description": { "type": "string" },
+          "kind": {
+            "type": "string",
+            "enum": ["alimony", "ordinary_garnishment", "advance_repayment", "private_deduction"]
+          },
+          "priority_group": { "type": "integer", "minimum": 0 },
+          "allowed_calculation_kinds": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "enum": ["amount", "rate"] }
+          },
+          "valid_from": { "type": "string", "format": "date" },
+          "valid_to": { "type": "string", "format": "date" },
+          "required_claim_facts": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ClaimFactCapability" }
+          },
+          "rule_id": { "type": "string" },
+          "source_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "TimekeepingPolicyCapability": {
+        "type": "object",
+        "required": [
+          "salary_month_days",
+          "monthly_normal_hours",
+          "overtime_pay_multiplier",
+          "extra_hours_pay_multiplier",
+          "annual_overtime_maximum_minutes",
+          "base_salary_earning_code",
+          "overtime_earning_code",
+          "extra_hours_earning_code",
+          "rule_id",
+          "source_ids"
+        ],
+        "properties": {
+          "salary_month_days": { "type": "integer", "minimum": 1 },
+          "monthly_normal_hours": { "type": "integer", "minimum": 1 },
+          "overtime_pay_multiplier": { "$ref": "#/components/schemas/Multiplier" },
+          "extra_hours_pay_multiplier": { "$ref": "#/components/schemas/Multiplier" },
+          "annual_overtime_maximum_minutes": { "type": "integer", "minimum": 1 },
+          "base_salary_earning_code": { "type": "string" },
+          "overtime_earning_code": { "type": "string" },
+          "extra_hours_earning_code": { "type": "string" },
+          "rule_id": { "type": "string" },
+          "source_ids": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "RetroactiveSGKPolicyCapability": {
+        "type": "object",
+        "required": [
+          "wage_uses_earning_period",
+          "non_wage_following_months",
+          "rule_id",
+          "source_ids"
+        ],
+        "properties": {
+          "wage_uses_earning_period": { "type": "boolean" },
+          "non_wage_following_months": { "type": "integer", "minimum": 0 },
+          "rule_id": { "type": "string" },
+          "source_ids": { "type": "array", "items": { "type": "string" } }
+        }
+      },
       "IncentiveCapability": {
         "type": "object",
         "required": [
@@ -1779,6 +2339,8 @@
           "currency",
           "earning_types",
           "income_tax_deductions",
+          "employer_benefits",
+          "post_tax_deductions",
           "incentives",
           "wage_tax_incentives",
           "employer_supports"
@@ -1827,6 +2389,48 @@
             "items": {
               "$ref": "#/components/schemas/IncomeTaxDeductionCapability"
             }
+          },
+          "employer_benefit_limits": {
+            "allOf": [
+              { "$ref": "#/components/schemas/EmployerBenefitLimitsCapability" }
+            ],
+            "description": "Present when the loaded rule package advertises employer-paid private-health or pension benefits"
+          },
+          "employer_benefits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployerBenefitCapability"
+            }
+          },
+          "post_tax_deduction_limits": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PostTaxDeductionLimitsCapability"
+              }
+            ],
+            "description": "Present when the loaded rule package advertises post-tax deduction rules"
+          },
+          "post_tax_deductions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PostTaxDeductionCapability"
+            }
+          },
+          "timekeeping_policy": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TimekeepingPolicyCapability"
+              }
+            ],
+            "description": "Present when the loaded rule package supports normalized timekeeping derivation"
+          },
+          "retroactive_sgk_policy": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RetroactiveSGKPolicyCapability"
+              }
+            ],
+            "description": "Present when the loaded rule package supports explicit-period retroactive SGK allocation"
           },
           "incentives": {
             "type": "array",

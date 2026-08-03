@@ -17,7 +17,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 cd "$project_dir"
-go run ./cmd/bordro-api -config config/tr-2026.08.json -addr ":$demo_port" >"$demo_tmp/server.log" 2>&1 &
+go run ./cmd/bordro-api -config config/tr-2026.12.json -addr ":$demo_port" >"$demo_tmp/server.log" 2>&1 &
 server_pid="$!"
 
 for _ in {1..50}; do
@@ -40,8 +40,16 @@ curl -fsS -X POST -H "Content-Type: application/json" \
 curl -fsS -X POST -H "Content-Type: application/json" \
   --data-binary "@$demo_dir/request-private-health.json" \
   "http://127.0.0.1:$demo_port/v1/calculate" >"$demo_tmp/private-health.json"
+curl -fsS -X POST -H "Content-Type: application/json" \
+  --data-binary "@$demo_dir/request-timekeeping.json" \
+  "http://127.0.0.1:$demo_port/v1/calculate" >"$demo_tmp/timekeeping.json"
+curl -fsS -X POST -H "Content-Type: application/json" \
+  --data-binary "@$demo_dir/request-retroactive-sgk.json" \
+  "http://127.0.0.1:$demo_port/v1/allocate-retroactive-sgk" >"$demo_tmp/retroactive-sgk.json"
 
 python3 "$demo_dir/compare.py" \
   "$demo_tmp/standard.json" \
   "$demo_tmp/private-health.json" \
-  "$demo_tmp/capabilities.json"
+  "$demo_tmp/capabilities.json" \
+  "$demo_tmp/timekeeping.json" \
+  "$demo_tmp/retroactive-sgk.json"

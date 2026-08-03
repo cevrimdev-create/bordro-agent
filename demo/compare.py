@@ -27,6 +27,8 @@ def row(label, standard, private_health):
 standard = load(sys.argv[1])
 private_health = load(sys.argv[2])
 capabilities = load(sys.argv[3])
+timekeeping_result = load(sys.argv[4])
+retroactive_result = load(sys.argv[5])
 
 print("\nBORDRO AGENT — FAZ 3 CANLI DEMO")
 print("=" * 79)
@@ -53,4 +55,23 @@ print(f"  Uygun oran: %{Decimal(deduction['eligible_rate']) * 100:g}")
 print(f"  Uygulanan tutar: {tr_money(deduction['applied_amount'])}")
 print(f"  Aylık sınır: {tr_money(deduction['monthly_gross_wage_limit'])}")
 print("\nSonuç: SGK ve damga vergisi değişmeden gelir vergisi 1.500 TL azalıyor;")
-print("        çalışanın net ücreti 1.500 TL artıyor.\n")
+print("        çalışanın net ücreti 1.500 TL artıyor.")
+
+timekeeping = timekeeping_result["timekeeping"]
+print("\nPuantajdan üretilen kazançlar")
+print(f"  Çalışılan / ücretli çalışılmayan / ücretsiz gün: {timekeeping['worked_days']} / {timekeeping['paid_non_work_days']} / {timekeeping['unpaid_days']}")
+print(f"  Kıst aylık ücret: {tr_money(timekeeping['base_salary_amount'])}")
+print(f"  600 dakika fazla çalışma: {tr_money(timekeeping['overtime_pay_amount'])}")
+print(f"  120 dakika fazla sürelerle çalışma: {tr_money(timekeeping['extra_hours_pay_amount'])}")
+print(f"  Bordro brütü: {tr_money(timekeeping_result['gross_total'])}")
+print(f"  Yıllık fazla çalışma durumu: {timekeeping['prior_annual_overtime_minutes']} → {timekeeping['next_annual_overtime_minutes']} dakika")
+
+print("\nGeriye dönük ücret dışı SGK tahsisi")
+for allocation in retroactive_result["allocations"]:
+    print(
+        f"  {allocation['period']}: kapasite {tr_money(allocation['available_capacity'])}, "
+        f"tahsis {tr_money(allocation['allocated_amount'])}"
+    )
+print(f"  Toplam tahsis: {tr_money(retroactive_result['allocated_amount'])}")
+print(f"  Tahsis edilemeyen: {tr_money(retroactive_result['unallocated_amount'])}")
+print(f"  Durum: {retroactive_result['allocation_status']}\n")

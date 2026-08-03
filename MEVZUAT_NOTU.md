@@ -117,6 +117,14 @@ Motorun teknik teşvik modeli işveren prim faydasını tek bir toplam oran olar
 
 `tr-2026.08`, GVK 63/3 kapsamındaki çalışan tarafından ödenen hayat/şahıs sigortası primlerini ayrı `income_tax_deductions` katmanında açar. Özel sağlık ile ölüm, kaza, hastalık, engellilik, işsizlik, analık, doğum ve tahsil sigortalarında uygun primin %100’ü; birikim primli hayat sigortasında %50’si değerlendirilir. Tüm claim’ler ücretin %15’i aylık sınırını ve yıllık brüt asgari ücret sınırını paylaşır. Yıllık tüketim stateless sözleşmede `prior_state.cumulative_insurance_pension_deduction_before_period` ile çağırandan alınır ve `next_state` içinde döndürülür. İşveren özel sağlık/BES ödemeleri aynı havuzun SGK ve brütleştirme koordinasyonu tamamlanmadığı için bu ilk `.08` artımında açılmaz.
 
+`tr-2026.09`, işveren özel sağlık ve BES ödemelerini ayrı `employer_benefits` katmanında açar. Sağlayıcıya ödenen gerçek tutarlar aylık brüt asgari ücretin %30’u SGK istisnasını birlikte tüketir. Özel sağlık primi net menfaat olarak brütleştirilir ve şartları sağlandığında GVK 63/3 indirimine girer. BES ücret matrahından indirilemez; GVK 40/9 kapsamında ticari kazanç indirimine ayrılan bölüm ortak %15/yıllık havuzu tüketir, sınır üstü bölüm ücret olarak brütleştirilir. GİB’in taraflara bıraktığı öncelik `tax_deduction_allocation_priority` ile açıkça seçilir. Motor bordro vergilerini kuruş bazında yineleyerek en düşük yeterli brüt tutarı bulur; sağlayıcı ödemesini ayırdıktan sonra çalışanın mevcut nakit neti korunur.
+
+`tr-2026.10`, doğrulanmış nafaka, adi ücret haczi, avans ve özel kesinti talimatlarını ayrı `post_tax_deductions` katmanında açar. Kural config’i hukuki grupların önceliğini belirler; request aynı gruptaki sıra numarasını taşır. 4857 m.35 kapsamındaki adi hacizlerin tamamı kesinti öncesi net ücretin %25 tavanını paylaşır, nafaka bu tavandan ayrı ve önce uygulanır. Avans/özel kesinti için yazılı yetki ve dönem onayı fact’leri zorunludur. Uygulanamayan bakiye otomatik state’e taşınmaz; emir bakiyesi dış sistemin sorumluluğudur.
+
+`tr-2026.11`, doğrulanmış puantaj özetinden aylık sözleşme ücretini ücretli/ücretsiz günlere göre kıst eder; fazla çalışma ve fazla sürelerle çalışma dakikalarını config’teki `1,50`/`1,25` çarpanlarıyla kazanca dönüştürür. Yıllık 270 saat sınırı, çağıranın açıkça verdiği önceki dakika toplamıyla stateless olarak denetlenir. Motor haftalık kayıtlardan çalışma türünü keşfetmez; `attendance_confirmed` ve `overtime_classification_confirmed` sorumluluğu dış süreçtedir.
+
+`tr-2026.12`, geriye dönük SGK tahsisini bordro hesabından ayrı ve açık dönem kapasiteleriyle açar. Ücret, doğrulanmış hak ediş ayına; ücret dışı ödeme, ödeme ayı ve takip eden iki aya sırayla tahsis edilir. Çağıran her dönem için prim günü ve mevcut SGK matrahını gönderir. Sonuç dönem üst sınırını, kullanılabilir kapasiteyi, tahsis edilen ve tahsis edilemeyen tutarı gösterir; servis geçmiş bordro saklamaz veya beyanname düzeltmez.
+
 Teşvik uygunluğu tek bir genel boolean ile sınırlı kalmamalıdır. Config, dış süreçte doğrulanması gereken normalize fact’leri `required_claim_facts` olarak boolean veya sınırlı enum türünde ilan edebilir. Çağıran sistem yalnız bu sonuçları claim içinde göndermeli; motor eksik, yanlış tipli, beklenen koşulu sağlamayan veya config dışı fact’i reddetmelidir. Uygunluğu kanıtlayan ham belgeler, kişi bilgileri ve serbest metin açıklamalar hesap motoruna taşınmamalıdır.
 
 ### 3.5 Nakit/ayni kazanç ve günlük istisna modeli
@@ -127,7 +135,7 @@ Aktif katalog temel ücret, brüt prim/ikramiye, çağıranın hesapladığı br
 
 Toplu taşıma kartı/bileti menfaati nakit yol veya servisle aynı varsayılmaz. GVK 23/10 ve 311 Seri No.lu Tebliğ koşulları sağlandığında 2026 için KDV hariç günlük 158 TL’ye kadar gelir vergisinden; buna karşılık gelen bordro kısmı damga vergisinden istisnadır. SGK yönünden yalnız toplu taşımaya özgülenmiş kart/bilet, nakit yol ödemesi değil ayni menfaat olarak modellenir. Günlük sınırı aşan kısım GİB açıklamasında net ücret kabul edilip brütleştirildiğinden mevcut brüt-girdi motoru bu kısmı yanlış varsaymak yerine reddeder.
 
-Özel sağlık ve BES için işveren ödemelerindeki SGK istisnası iki ödemenin aylık toplamına uygulanan brüt asgari ücretin %30’udur. Gelir vergisinde işverenin ödediği özel sağlık primi önce net menfaat olarak brütleştirilir, şartları varsa ücret matrahından %15 aylık ve yıllık asgari ücret sınırıyla indirilebilir; BES katkısı ücret matrahından indirilemez ve işverenin ticari kazanç indirimiyle koordinasyon gerektirir. `.08`, aynı yıllık havuzun çalışan tarafından ödenen sigorta primi tarafını açmıştır; işveren ödemelerinin ortak SGK tavanı ve brütleştirme modeli tamamlanana kadar bu iki kazanç kodu kapalı kalır.
+Özel sağlık ve BES için işveren ödemelerindeki SGK istisnası iki ödemenin aylık toplamına uygulanan brüt asgari ücretin %30’udur. Gelir vergisinde işverenin ödediği özel sağlık primi önce net menfaat olarak brütleştirilir, şartları varsa ücret matrahından %15 aylık ve yıllık asgari ücret sınırıyla indirilebilir; BES katkısı ücret matrahından indirilemez ve işverenin ticari kazanç indirimiyle koordinasyon gerektirir. `.09` bu ödemeleri ortak SGK tavanı, seçilebilir vergi tahsis önceliği, stateless yıllık durum ve netten-brüte çözümle destekler.
 
 Fazla çalışma kodu, 4857 m.41’deki %50 veya fazla sürelerle çalışmadaki %25 zam oranını motorun kendisinin seçtiği anlamına gelmez. Çağıran sistem çalışma türünü ve normal saat ücretini belirleyip zamlı saatlik brüt tutarı `amount`, saat sayısını `quantity` olarak gönderir. Puantajdan ücret türetme sonraki modüldür.
 
@@ -168,7 +176,10 @@ Kaynak emir/karar numarası gibi kişisel veya hassas bilgiler mümkünse motoru
 10. İşyeri toplamıyla dışarıda uzlaştırılıp personele tahsis edilen 2026 asgari ücret desteği.
 11. 4691/5746 ücret stopaj terkini, damga vergisi istisnası ve 5746/15746 SGK desteği.
 12. Çalışanın ödediği hayat/şahıs sigortası primlerinin doğrulanmış gelir vergisi matrah indirimi.
-13. İsteğe bağlı kesinti modülü: icra/nafaka/avans/özel kesintiler.
+13. İşveren özel sağlık/BES ödemelerinde ortak SGK tavanı, vergi tahsisi ve net menfaat brütleştirmesi.
+14. İsteğe bağlı kesinti modülü: icra/nafaka/avans/özel kesintiler.
+15. Doğrulanmış puantajdan eksik günlü aylık ücret ve zamlı çalışma kazancı türetimi.
+16. Ücret ve ücret dışı geriye dönük ödemelerin açık dönem SGK kapasitelerine tahsisi.
 
 4/b, 4/c/657, ev hizmetleri, denizcilik, basın, yabancı çalışan, emekli/SGDP ve toplu iş sözleşmesi profilleri ilk profilin içine gizlenmemeli; ayrı kural setleri olmalı.
 
@@ -177,7 +188,7 @@ Kaynak emir/karar numarası gibi kişisel veya hassas bilgiler mümkünse motoru
 ```json
 {
   "profile_id": "tr-private-4a",
-  "rule_set_version": "tr-2026.08",
+  "rule_set_version": "tr-2026.12",
   "period": "2026-07",
   "payment_date": "2026-07-31",
   "company": {
@@ -220,7 +231,7 @@ Kimlik numarası, ad-soyad ve banka bilgisi hesap için zorunlu değilse alınma
 
 JSON sözleşmesinde `false`, boş string veya `"0.00"` hukuken ve hesap bakımından anlamlı bir değer olabilir. Bu nedenle `company.manufacturing`, `employee.retired_or_sgdp`, `prior_state` kümülatif alanları ve `earnings[].amount` gibi alanlar sessizce sıfır varsayılmaz; başlangıç değeri sıfır olsa bile çağıran tarafından açıkça gönderilmelidir.
 
-İlk profilin dönem sözleşmesi açıkça şu şekilde yorumlanır: `earnings[].amount` birim brüt/değer tutarıdır ve `quantity` ile çarpılır. `employee.days` çağıran sistem tarafından verilmiş kesin SGK gün sayısıdır; `worked_day` kazanç miktarı bu değeri aşamaz. Motor aylık sözleşme ücretinden otomatik eksik gün hesabı yapmaz. `employment_start`, `employment_end` ve `hours` alanları doğrulama/audit bilgisidir; tarih ve puantajdan gün, normal saat ücreti veya zamlı fazla çalışma tutarı türetme ayrı bir kural paketi olmalıdır.
+İlk profilin dönem sözleşmesi açıkça şu şekilde yorumlanır: `earnings[].amount` birim brüt/değer tutarıdır ve `quantity` ile çarpılır. `employee.days` çağıran sistem tarafından verilmiş kesin SGK gün sayısıdır; `worked_day` kazanç miktarı bu değeri aşamaz. `.11` öncesinde ve `timekeeping` gönderilmeyen isteklerde motor aylık sözleşme ücretinden eksik gün hesabı yapmaz. `.11` ve sonrasında doğrulanmış `timekeeping` özeti verilirse ücretli/ücretsiz gün, normal saat ücreti ve zamlı çalışma tutarı config politikasıyla türetilir; işe giriş/çıkış tarihlerinden otomatik gün keşfi yine yapılmaz.
 
 ### 4.3 Çıktı sözleşmesi
 
@@ -228,7 +239,7 @@ JSON sözleşmesinde `false`, boş string veya `"0.00"` hukuken ve hesap bakım�
 
 ```json
 {
-  "rule_set_version": "tr-2026.08",
+  "rule_set_version": "tr-2026.12",
   "rule_set_sha256": "<config artefakt SHA-256>",
   "gross_total": "33030.00",
   "earnings": [
@@ -408,20 +419,20 @@ Her kural testinde şunlar bulunmalı: kural kimliği, yürürlük dönemi, resm
 - 4691/5746, 7555 40 kat sınırı, GVK 331, 5746 Seri 10/11 (tamamlandı).
 - Uygunluk sonucu dış sistemden gelen normalize teşvik kanıtları (tamamlandı).
 
-### Faz 3 — Bordro istisnaları ve kesintiler (başladı)
+### Faz 3 — Bordro istisnaları ve kesintiler (çekirdek kapsam tamamlandı)
 
 - Nakit/ayni yemek ve ulaşım ile günlük matrah istisnaları (toplu taşıma kartı/bileti dahil temel katalog tamamlandı).
 - Kazanç kodu bazlı doğrulanmış fact ve azami birim tutar sözleşmesi (tamamlandı).
 - Çalışanın ödediği özel sağlık/hayat/şahıs sigortası primlerinin GV indirimi, %100/%50 uygun oranları ve ortak %15/yıllık sınır durumu (tamamlandı).
-- İşveren özel sağlık ve BES ödemelerinde ortak %30 SGK tavanı, gelir vergisi/BES tahsisi ve net menfaat brütleştirmesi (bekliyor).
-- Fazla çalışma brüt kazanç kodu (tamamlandı); puantajdan zamlı ücret türetme, izin, eksik gün ve saatlik/aylık ücret (bekliyor).
-- İkramiye/prim kodu (tamamlandı); geriye dönük ödeme ve ilgili dönem davranışı (bekliyor).
-- Emekli/SGDP ve özel sigortalılık profilleri.
-- İcra/nafaka/avans/özel kesintiler.
+- İşveren özel sağlık ve BES ödemelerinde ortak %30 SGK tavanı, gelir vergisi/BES tahsisi ve net menfaat brütleştirmesi (tamamlandı).
+- Fazla çalışma brüt kazanç kodu ile doğrulanmış puantajdan zamlı ücret, eksik gün ve aylık/saatlik ücret türetme (tamamlandı).
+- İkramiye/prim kodu ile ücret/ücret dışı geriye dönük SGK dönem tahsisi (tamamlandı).
+- İcra/nafaka/avans/özel kesintiler (tamamlandı).
 
 ### Faz 4 — Ayrı hukuk profilleri
 
 - 4/c ve 657.
+- Emekli/SGDP ve diğer özel sigortalılık profilleri.
 - Ev hizmetleri ve farklı 5510 sigortalılık türleri.
 - Deniz işçileri, basın işçileri, yabancı çalışan ve toplu sözleşme profilleri.
 

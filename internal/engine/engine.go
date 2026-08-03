@@ -16,6 +16,7 @@ import (
 type Calculator interface {
 	Calculate(context.Context, domain.CalculationInput) (domain.CalculationResult, error)
 	CalculateBatch(context.Context, domain.BatchCalculationInput) (domain.BatchCalculationResult, error)
+	AllocateRetroactiveSGK(context.Context, domain.RetroactiveSGKAllocationInput) (domain.RetroactiveSGKAllocationResult, error)
 }
 
 const maxBatchCalculations = 500
@@ -50,11 +51,42 @@ func (e *ValidationError) Error() string {
 }
 
 func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (domain.CalculationResult, error) {
+	if err := e.validateInput(in); err != nil {
+		return domain.CalculationResult{}, err
+	}
+	timekeeping, err := e.applyTimekeepingDerivation(&in)
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	postTaxClaims := append([]domain.PostTaxDeductionClaim(nil), in.PostTaxDeductions...)
+	in.PostTaxDeductions = nil
+	var result domain.CalculationResult
+	if len(in.EmployerBenefits) > 0 {
+		result, err = e.calculateWithEmployerBenefits(ctx, in)
+	} else {
+		result, err = e.calculateCore(ctx, in, false)
+	}
+	if err != nil {
+		return domain.CalculationResult{}, err
+	}
+	if timekeeping != nil {
+		result.Timekeeping = timekeeping
+		result.Explanations = append(result.Explanations, "Doğrulanmış puantaj özetinden aylık ücret, eksik gün ve zamlı çalışma kazançları config politikasıyla türetildi.")
+		for _, sourceID := range timekeeping.SourceIDs {
+			addTrace(&result, timekeeping.RuleID, sourceID, e.config)
+		}
+	}
+	return e.applyPostTaxDeductions(result, postTaxClaims)
+}
+
+func (e *Engine) calculateCore(ctx context.Context, in domain.CalculationInput, validate bool) (domain.CalculationResult, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.CalculationResult{}, err
 	}
-	if err := e.validateInput(in); err != nil {
-		return domain.CalculationResult{}, err
+	if validate {
+		if err := e.validateInput(in); err != nil {
+			return domain.CalculationResult{}, err
+		}
 	}
 	appliedIncentives := e.appliedIncentives(in)
 	appliedWageTaxIncentives := e.appliedWageTaxIncentives(in)
@@ -72,6 +104,7 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		},
 		Earnings:              []domain.EarningLineItem{},
 		IncomeTaxDeductions:   []domain.IncomeTaxDeductionLineItem{},
+		EmployerBenefits:      []domain.EmployerBenefitLineItem{},
 		EmployerIncentives:    []domain.LineItem{},
 		EmployerTaxIncentives: []domain.WageTaxIncentiveLineItem{},
 		EmployerSupports:      []domain.EmployerSupportLineItem{},
@@ -164,6 +197,25 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 			result.Explanations = append(result.Explanations, rule.Description+" için config matrah istisnaları uygulandı.")
 		}
 	}
+	var err error
+	for field, adjustment := range map[string]struct {
+		target *money.Money
+		amount money.Money
+	}{
+		"internal.cash_gross_adjustment":       {target: &grossTotal, amount: in.InternalCashGrossAdjustment},
+		"internal.employer_gross_adjustment":   {target: &employerGross, amount: in.InternalEmployerGrossAdjustment},
+		"internal.raw_sgk_base_adjustment":     {target: &rawSGKBase, amount: in.InternalRawSGKBaseAdjustment},
+		"internal.income_tax_gross_adjustment": {target: &incomeTaxGross, amount: in.InternalIncomeTaxGrossAdjustment},
+		"internal.stamp_tax_gross_adjustment":  {target: &stampTaxGross, amount: in.InternalStampTaxGrossAdjustment},
+	} {
+		if adjustment.amount == 0 {
+			continue
+		}
+		*adjustment.target, err = checkedAdd(*adjustment.target, adjustment.amount, field)
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
+	}
 
 	days := int64(in.Employee.Days)
 	minimumSGKBase, err := checkedMulInt(e.config.Parameters.DailySGKBaseMinimum, days, "employee.days")
@@ -211,11 +263,12 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		incomeTaxBase = 0
 	}
 	incomeTaxBaseBeforeDeductions := incomeTaxBase
-	incomeTaxDeductionTotal, currentCumulativeInsurancePensionDeduction, incomeTaxDeductionLines, err := e.calculateIncomeTaxDeductions(in, incomeTaxGross, incomeTaxBaseBeforeDeductions)
+	incomeTaxDeductionTotal, currentCumulativeInsurancePensionDeduction, incomeTaxDeductionLines, sharedLimitReservations, err := e.calculateIncomeTaxDeductions(in, incomeTaxGross, incomeTaxBaseBeforeDeductions)
 	if err != nil {
 		return domain.CalculationResult{}, err
 	}
 	result.IncomeTaxDeductions = incomeTaxDeductionLines
+	result.InternalSharedLimitReservations = sharedLimitReservations
 	for _, deduction := range incomeTaxDeductionLines {
 		if deduction.UnappliedAmount > 0 {
 			result.Warnings = append(result.Warnings, domain.Warning{
@@ -787,79 +840,154 @@ func payrollMonthRange(period string) (time.Time, time.Time, error) {
 	return start, start.AddDate(0, 1, -1), nil
 }
 
-func (e *Engine) calculateIncomeTaxDeductions(in domain.CalculationInput, grossWage, taxBaseBeforeDeductions money.Money) (money.Money, money.Money, []domain.IncomeTaxDeductionLineItem, error) {
+func (e *Engine) calculateIncomeTaxDeductions(in domain.CalculationInput, grossWage, taxBaseBeforeDeductions money.Money) (money.Money, money.Money, []domain.IncomeTaxDeductionLineItem, []domain.InternalSharedLimitReservationResult, error) {
 	prior := in.PriorState.CumulativeInsurancePensionDeductionBeforePeriod
-	lines := make([]domain.IncomeTaxDeductionLineItem, 0, len(in.IncomeTaxDeductions))
-	if len(in.IncomeTaxDeductions) == 0 {
-		return 0, prior, lines, nil
+	lines := make([]domain.IncomeTaxDeductionLineItem, 0, len(in.IncomeTaxDeductions)+len(in.InternalIncomeTaxDeductions))
+	reservationResults := make([]domain.InternalSharedLimitReservationResult, 0, len(in.InternalSharedLimitReservations))
+	if len(in.IncomeTaxDeductions) == 0 && len(in.InternalIncomeTaxDeductions) == 0 && len(in.InternalSharedLimitReservations) == 0 {
+		return 0, prior, lines, reservationResults, nil
 	}
 
 	limits := e.config.IncomeTaxDeductionLimits
 	monthlyLimit, err := checkedRate(limits.MonthlyGrossWageRate, grossWage, "income_tax_deductions")
 	if err != nil {
-		return 0, 0, nil, err
+		return 0, 0, nil, nil, err
 	}
 	annualLimit, err := checkedMulInt(e.config.Parameters.MonthlyGrossMinimumWage, limits.AnnualMinimumWageMultiplier, "prior_state.cumulative_insurance_pension_deduction_before_period")
 	if err != nil {
-		return 0, 0, nil, err
+		return 0, 0, nil, nil, err
 	}
 	annualRemaining, err := checkedSub(annualLimit, prior, "prior_state.cumulative_insurance_pension_deduction_before_period")
 	if err != nil {
-		return 0, 0, nil, err
+		return 0, 0, nil, nil, err
 	}
 	if annualRemaining < 0 {
 		annualRemaining = 0
 	}
-	available := money.Min(monthlyLimit, annualRemaining)
-	available = money.Min(available, taxBaseBeforeDeductions)
-
-	remaining := available
+	sharedRemaining := money.Min(monthlyLimit, annualRemaining)
+	wageBaseRemaining := taxBaseBeforeDeductions
 	annualRemainingForLine := annualRemaining
-	var appliedTotal money.Money
+	var wageAppliedTotal, sharedAppliedTotal money.Money
+
+	type deductionCandidate struct {
+		code          string
+		description   string
+		premiumAmount money.Money
+		eligibleRate  money.Rate
+		ruleID        string
+		sourceIDs     []string
+		field         string
+	}
+	candidates := make([]deductionCandidate, 0, len(in.IncomeTaxDeductions)+len(in.InternalIncomeTaxDeductions))
 	for index, claim := range in.IncomeTaxDeductions {
 		rule, _ := e.config.IncomeTaxDeduction(claim.Code)
-		field := fmt.Sprintf("income_tax_deductions[%d].premium_amount", index)
-		eligibleAmount, err := checkedRate(rule.EligibleRate, claim.PremiumAmount, field)
-		if err != nil {
-			return 0, 0, nil, err
-		}
-		appliedAmount := money.Min(eligibleAmount, remaining)
-		unappliedAmount, err := checkedSub(eligibleAmount, appliedAmount, field)
-		if err != nil {
-			return 0, 0, nil, err
-		}
-		remaining, err = checkedSub(remaining, appliedAmount, field)
-		if err != nil {
-			return 0, 0, nil, err
-		}
-		appliedTotal, err = checkedAdd(appliedTotal, appliedAmount, field)
-		if err != nil {
-			return 0, 0, nil, err
-		}
-		lines = append(lines, domain.IncomeTaxDeductionLineItem{
-			Code:                       rule.Code,
-			Description:                rule.Description,
-			PremiumAmount:              claim.PremiumAmount,
-			EligibleRate:               rule.EligibleRate,
-			EligibleAmount:             eligibleAmount,
-			AppliedAmount:              appliedAmount,
-			UnappliedAmount:            unappliedAmount,
-			MonthlyGrossWageLimit:      monthlyLimit,
-			AnnualLimitRemainingBefore: annualRemainingForLine,
-			RuleID:                     rule.RuleID,
-			SourceIDs:                  rule.SourceIDs(),
+		candidates = append(candidates, deductionCandidate{
+			code: rule.Code, description: rule.Description, premiumAmount: claim.PremiumAmount,
+			eligibleRate: rule.EligibleRate, ruleID: rule.RuleID, sourceIDs: rule.SourceIDs(),
+			field: fmt.Sprintf("income_tax_deductions[%d].premium_amount", index),
 		})
-		annualRemainingForLine, err = checkedSub(annualRemainingForLine, appliedAmount, field)
-		if err != nil {
-			return 0, 0, nil, err
+	}
+	for index, candidate := range in.InternalIncomeTaxDeductions {
+		candidates = append(candidates, deductionCandidate{
+			code: candidate.Code, description: candidate.Description, premiumAmount: candidate.PremiumAmount,
+			eligibleRate: candidate.EligibleRate, ruleID: candidate.RuleID,
+			sourceIDs: append([]string(nil), candidate.SourceIDs...),
+			field:     fmt.Sprintf("internal_income_tax_deductions[%d].premium_amount", index),
+		})
+	}
+
+	allocateWageDeductions := func() error {
+		for _, candidate := range candidates {
+			eligibleAmount, err := checkedRate(candidate.eligibleRate, candidate.premiumAmount, candidate.field)
+			if err != nil {
+				return err
+			}
+			appliedAmount := money.Min(eligibleAmount, sharedRemaining)
+			appliedAmount = money.Min(appliedAmount, wageBaseRemaining)
+			unappliedAmount, err := checkedSub(eligibleAmount, appliedAmount, candidate.field)
+			if err != nil {
+				return err
+			}
+			sharedRemaining, err = checkedSub(sharedRemaining, appliedAmount, candidate.field)
+			if err != nil {
+				return err
+			}
+			wageBaseRemaining, err = checkedSub(wageBaseRemaining, appliedAmount, candidate.field)
+			if err != nil {
+				return err
+			}
+			wageAppliedTotal, err = checkedAdd(wageAppliedTotal, appliedAmount, candidate.field)
+			if err != nil {
+				return err
+			}
+			sharedAppliedTotal, err = checkedAdd(sharedAppliedTotal, appliedAmount, candidate.field)
+			if err != nil {
+				return err
+			}
+			lines = append(lines, domain.IncomeTaxDeductionLineItem{
+				Code: candidate.code, Description: candidate.description, PremiumAmount: candidate.premiumAmount,
+				EligibleRate: candidate.eligibleRate, EligibleAmount: eligibleAmount, AppliedAmount: appliedAmount,
+				UnappliedAmount: unappliedAmount, MonthlyGrossWageLimit: monthlyLimit,
+				AnnualLimitRemainingBefore: annualRemainingForLine, RuleID: candidate.ruleID,
+				SourceIDs: append([]string(nil), candidate.sourceIDs...),
+			})
+			annualRemainingForLine, err = checkedSub(annualRemainingForLine, appliedAmount, candidate.field)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	allocateReservations := func() error {
+		for index, reservation := range in.InternalSharedLimitReservations {
+			field := fmt.Sprintf("internal_shared_limit_reservations[%d].amount", index)
+			appliedAmount := money.Min(reservation.Amount, sharedRemaining)
+			unappliedAmount, err := checkedSub(reservation.Amount, appliedAmount, field)
+			if err != nil {
+				return err
+			}
+			sharedRemaining, err = checkedSub(sharedRemaining, appliedAmount, field)
+			if err != nil {
+				return err
+			}
+			sharedAppliedTotal, err = checkedAdd(sharedAppliedTotal, appliedAmount, field)
+			if err != nil {
+				return err
+			}
+			reservationResults = append(reservationResults, domain.InternalSharedLimitReservationResult{
+				Code: reservation.Code, RequestedAmount: reservation.Amount,
+				AppliedAmount: appliedAmount, UnappliedAmount: unappliedAmount,
+			})
+			annualRemainingForLine, err = checkedSub(annualRemainingForLine, appliedAmount, field)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	if in.TaxDeductionAllocationPriority == rules.TaxDeductionPriorityPensionFirst {
+		if err := allocateReservations(); err != nil {
+			return 0, 0, nil, nil, err
+		}
+		if err := allocateWageDeductions(); err != nil {
+			return 0, 0, nil, nil, err
+		}
+	} else {
+		if err := allocateWageDeductions(); err != nil {
+			return 0, 0, nil, nil, err
+		}
+		if err := allocateReservations(); err != nil {
+			return 0, 0, nil, nil, err
 		}
 	}
 
-	current, err := checkedAdd(prior, appliedTotal, "prior_state.cumulative_insurance_pension_deduction_before_period")
+	current, err := checkedAdd(prior, sharedAppliedTotal, "prior_state.cumulative_insurance_pension_deduction_before_period")
 	if err != nil {
-		return 0, 0, nil, err
+		return 0, 0, nil, nil, err
 	}
-	return appliedTotal, current, lines, nil
+	return wageAppliedTotal, current, lines, reservationResults, nil
 }
 
 // CalculateBatch validates the complete workplace-period allocation before it
@@ -1226,6 +1354,166 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 		add("unsupported_tax_relief_combination", "income_tax_deductions", "sigorta primi indirimi ile 4691/5746 stopaj terkini aynı hesapta koordinasyon kuralı yayınlanana kadar birlikte kullanılamaz")
 	}
 
+	if len(in.EmployerBenefits) == 0 {
+		if in.TaxDeductionAllocationPriority != "" {
+			add("unexpected_field", "tax_deduction_allocation_priority", "işveren menfaati yoksa vergi indirimi tahsis önceliği gönderilmemelidir")
+		}
+	} else {
+		if e.config.EmployerBenefitLimits == nil || len(e.config.EmployerBenefits) == 0 {
+			add("unsupported_employer_benefits", "employer_benefits", "aktif config işveren özel sağlık/BES menfaatlerini desteklemiyor")
+		}
+		priorityAllowed := false
+		if e.config.EmployerBenefitLimits != nil {
+			for _, allowed := range e.config.EmployerBenefitLimits.AllowedTaxAllocationPriorities {
+				if in.TaxDeductionAllocationPriority == allowed {
+					priorityAllowed = true
+					break
+				}
+			}
+		}
+		if !priorityAllowed {
+			add("invalid_tax_deduction_allocation_priority", "tax_deduction_allocation_priority", "config tarafından ilan edilen tahsis önceliklerinden biri seçilmelidir")
+		}
+	}
+	seenEmployerBenefitCodes := make(map[string]struct{}, len(in.EmployerBenefits))
+	for index, claim := range in.EmployerBenefits {
+		field := fmt.Sprintf("employer_benefits[%d]", index)
+		if claim.Code == "" {
+			add("missing_required_fact", field+".code", "işveren menfaati kodu zorunludur")
+			continue
+		}
+		if _, duplicate := seenEmployerBenefitCodes[claim.Code]; duplicate {
+			add("duplicate_employer_benefit", field+".code", "aynı işveren menfaati kodu bir istekte yalnızca bir kez gönderilebilir")
+			continue
+		}
+		seenEmployerBenefitCodes[claim.Code] = struct{}{}
+		rule, exists := e.config.EmployerBenefit(claim.Code)
+		if !exists {
+			add("unknown_employer_benefit_code", field+".code", "işveren menfaati kodu config içinde tanımlı değil")
+			continue
+		}
+		if !claim.EligibilityConfirmed {
+			add("employer_benefit_not_confirmed", field+".eligibility_confirmed", "işveren menfaati uygunluğu çağıran sistem tarafından doğrulanmalıdır")
+		}
+		if claim.Amount <= 0 {
+			add("invalid_amount", field+".amount", "işveren tarafından ödenen tutar pozitif olmalıdır")
+		}
+		if periodErr == nil && !rulePeriodSupported(rule.ValidFrom, rule.ValidTo, in.Period) {
+			add("employer_benefit_not_valid_for_period", field+".code", "işveren menfaati hesaplanan period için yürürlükte değil")
+		}
+		validateEmployerBenefitClaimFacts(claim, rule, field, add)
+	}
+
+	seenPostTaxPriorities := make(map[int]map[int]struct{})
+	for index, claim := range in.PostTaxDeductions {
+		field := fmt.Sprintf("post_tax_deductions[%d]", index)
+		if claim.Code == "" {
+			add("missing_required_fact", field+".code", "net ücret kesintisi kodu zorunludur")
+			continue
+		}
+		rule, exists := e.config.PostTaxDeduction(claim.Code)
+		if !exists {
+			add("unknown_post_tax_deduction_code", field+".code", "net ücret kesintisi kodu config içinde tanımlı değil")
+			continue
+		}
+		if !claim.EligibilityConfirmed {
+			add("post_tax_deduction_not_confirmed", field+".eligibility_confirmed", "net ücret kesintisi talimatı çağıran sistem tarafından doğrulanmalıdır")
+		}
+		if claim.Priority < 1 {
+			add("invalid_range", field+".priority", "kesinti önceliği 1 veya daha büyük olmalıdır")
+		} else {
+			if seenPostTaxPriorities[rule.PriorityGroup] == nil {
+				seenPostTaxPriorities[rule.PriorityGroup] = make(map[int]struct{})
+			}
+			if _, duplicate := seenPostTaxPriorities[rule.PriorityGroup][claim.Priority]; duplicate {
+				add("duplicate_post_tax_deduction_priority", field+".priority", "aynı kesinti grubunda öncelik değeri benzersiz olmalıdır")
+			}
+			seenPostTaxPriorities[rule.PriorityGroup][claim.Priority] = struct{}{}
+		}
+		calculationKind := ""
+		switch {
+		case claim.Amount != nil && claim.Rate != nil:
+			add("conflicting_fields", field, "amount ve rate aynı anda gönderilemez")
+		case claim.Amount == nil && claim.Rate == nil:
+			add("missing_required_fact", field, "amount veya rate alanlarından biri zorunludur")
+		case claim.Amount != nil:
+			calculationKind = rules.PostTaxCalculationKindAmount
+			if *claim.Amount <= 0 {
+				add("invalid_amount", field+".amount", "kesinti tutarı pozitif olmalıdır")
+			}
+		case claim.Rate != nil:
+			calculationKind = rules.PostTaxCalculationKindRate
+			if *claim.Rate <= 0 || *claim.Rate > 1_000_000 {
+				add("invalid_rate", field+".rate", "kesinti oranı 0 ile 1 arasında olmalıdır")
+			}
+		}
+		if calculationKind != "" && !rule.AllowsCalculationKind(calculationKind) {
+			add("unsupported_post_tax_calculation_kind", field, "seçilen kesinti kuralı bu hesap türünü desteklemiyor")
+		}
+		if periodErr == nil && !rulePeriodSupported(rule.ValidFrom, rule.ValidTo, in.Period) {
+			add("post_tax_deduction_not_valid_for_period", field+".code", "net ücret kesintisi hesaplanan period için yürürlükte değil")
+		}
+		validatePostTaxDeductionClaimFacts(claim, rule, field, add)
+	}
+
+	if summary := in.Timekeeping; summary != nil {
+		policy := e.config.TimekeepingPolicy
+		if policy == nil {
+			add("unsupported_timekeeping", "timekeeping", "aktif config puantajdan kazanç türetmeyi desteklemiyor")
+		} else {
+			if summary.MonthlyGrossSalary <= 0 {
+				add("invalid_amount", "timekeeping.monthly_gross_salary", "aylık brüt sözleşme ücreti pozitif olmalıdır")
+			}
+			if summary.WorkedDays < 0 || summary.WorkedDays > policy.SalaryMonthDays {
+				add("invalid_range", "timekeeping.worked_days", "çalışılan gün sayısı config maaş ayı gün aralığında olmalıdır")
+			}
+			if summary.PaidDays < 1 || summary.PaidDays > policy.SalaryMonthDays {
+				add("invalid_range", "timekeeping.paid_days", "ücret ödenen gün sayısı 1 ile config maaş ayı gün sayısı arasında olmalıdır")
+			}
+			if summary.UnpaidDays < 0 || summary.UnpaidDays > policy.SalaryMonthDays {
+				add("invalid_range", "timekeeping.unpaid_days", "ücretsiz gün sayısı config maaş ayı gün aralığında olmalıdır")
+			}
+			if summary.PaidDays+summary.UnpaidDays != policy.SalaryMonthDays {
+				add("timekeeping_day_mismatch", "timekeeping", "paid_days ve unpaid_days toplamı config maaş ayı gün sayısına eşit olmalıdır")
+			}
+			if summary.WorkedDays > summary.PaidDays {
+				add("timekeeping_day_mismatch", "timekeeping.worked_days", "worked_days paid_days değerini aşamaz")
+			}
+			if summary.PaidDays != in.Employee.Days {
+				add("timekeeping_day_mismatch", "employee.days", "employee.days puantaj paid_days değeriyle eşleşmelidir")
+			}
+			if summary.OvertimeMinutes < 0 {
+				add("invalid_range", "timekeeping.overtime_minutes", "fazla çalışma dakikası negatif olamaz")
+			}
+			if summary.ExtraHoursMinutes < 0 {
+				add("invalid_range", "timekeeping.extra_hours_minutes", "fazla sürelerle çalışma dakikası negatif olamaz")
+			}
+			if summary.PriorAnnualOvertimeMinutes == nil {
+				add("missing_required_fact", "timekeeping.prior_annual_overtime_minutes", "yıllık fazla çalışma sınırı için önceki dakika toplamı açıkça gönderilmelidir")
+			} else if *summary.PriorAnnualOvertimeMinutes < 0 {
+				add("invalid_range", "timekeeping.prior_annual_overtime_minutes", "önceki yıllık fazla çalışma dakikası negatif olamaz")
+			} else if *summary.PriorAnnualOvertimeMinutes+summary.OvertimeMinutes > policy.AnnualOvertimeMaximumMinutes {
+				add("annual_overtime_limit_exceeded", "timekeeping.overtime_minutes", "önceki ve cari fazla çalışma toplamı config yıllık sınırını aşıyor")
+			}
+			if !summary.AttendanceConfirmed {
+				add("timekeeping_not_confirmed", "timekeeping.attendance_confirmed", "puantaj özeti çağıran sistem tarafından doğrulanmalıdır")
+			}
+			if summary.OvertimeMinutes+summary.ExtraHoursMinutes > 0 && !summary.OvertimeClassificationConfirmed {
+				add("overtime_classification_not_confirmed", "timekeeping.overtime_classification_confirmed", "zamlı çalışma dakikalarının haftalık kayıtlardan sınıflandırıldığı doğrulanmalıdır")
+			}
+			generatedCodes := map[string]struct{}{
+				policy.BaseSalaryEarningCode: {},
+				policy.OvertimeEarningCode:   {},
+				policy.ExtraHoursEarningCode: {},
+			}
+			for index, earning := range in.Earnings {
+				if _, conflict := generatedCodes[earning.Code]; conflict {
+					add("conflicting_earning", fmt.Sprintf("earnings[%d].code", index), "puantaj tarafından üretilecek kazanç kodu ayrıca gönderilemez")
+				}
+			}
+		}
+	}
+
 	seenIncentiveGroups := make(map[string]string, len(in.Incentives))
 	seenIncentiveCodes := make(map[string]struct{}, len(in.Incentives))
 	seenFixedIncentiveComponents := make(map[string]string, len(in.Incentives))
@@ -1354,7 +1642,7 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 		validateEmployerSupportClaimFacts(claim, support, field, add)
 	}
 
-	if len(in.Earnings) == 0 {
+	if len(in.Earnings) == 0 && in.Timekeeping == nil {
 		add("missing_required_fact", "earnings", "en az bir kazanç kalemi zorunludur")
 	}
 	for index, earning := range in.Earnings {
@@ -1364,6 +1652,9 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 		} else if earningRule, exists := e.config.EarningType(earning.Code); !exists {
 			add("unknown_earning_code", field+".code", "kazanç kodu config içinde tanımlı değil")
 		} else {
+			if policy := e.config.TimekeepingPolicy; policy != nil && in.Timekeeping == nil && (earning.Code == policy.OvertimeEarningCode || earning.Code == policy.ExtraHoursEarningCode) {
+				add("reserved_earning_code", field+".code", "bu kazanç kodu yalnız timekeeping politikası tarafından üretilebilir")
+			}
 			if earningRule.EffectiveQuantityUnit() == rules.EarningQuantityUnitWorkedDay && earning.Quantity > int64(in.Employee.Days) {
 				add("invalid_range", field+".quantity", "worked_day miktarı employee.days değerini aşamaz")
 			}
@@ -1493,6 +1784,24 @@ func validateIncomeTaxDeductionClaimFacts(claim domain.IncomeTaxDeductionClaim, 
 		invalidType: "invalid_income_tax_deduction_fact_type",
 		unsatisfied: "income_tax_deduction_fact_not_satisfied",
 		unknown:     "unknown_income_tax_deduction_fact",
+	})
+}
+
+func validateEmployerBenefitClaimFacts(claim domain.EmployerBenefitClaim, benefit rules.EmployerBenefitRule, field string, add func(string, string, string)) {
+	validateClaimFacts(claim.Facts, benefit.RequiredClaimFacts, field, add, claimFactIssueCodes{
+		missing:     "missing_employer_benefit_fact",
+		invalidType: "invalid_employer_benefit_fact_type",
+		unsatisfied: "employer_benefit_fact_not_satisfied",
+		unknown:     "unknown_employer_benefit_fact",
+	})
+}
+
+func validatePostTaxDeductionClaimFacts(claim domain.PostTaxDeductionClaim, deduction rules.PostTaxDeductionRule, field string, add func(string, string, string)) {
+	validateClaimFacts(claim.Facts, deduction.RequiredClaimFacts, field, add, claimFactIssueCodes{
+		missing:     "missing_post_tax_deduction_fact",
+		invalidType: "invalid_post_tax_deduction_fact_type",
+		unsatisfied: "post_tax_deduction_fact_not_satisfied",
+		unknown:     "unknown_post_tax_deduction_fact",
 	})
 }
 

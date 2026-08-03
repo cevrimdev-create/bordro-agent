@@ -1,6 +1,6 @@
 # Bordro Agent canlı demo
 
-Bu demo aynı 100.000 TL brüt ücret için standart bordro ile çalışanın ödediği 10.000 TL özel sağlık priminin gelir vergisi matrahından indirildiği bordroyu gerçek HTTP API üzerinden karşılaştırır.
+Bu demo gerçek HTTP API üzerinden üç Faz 3 davranışını gösterir: 100.000 TL brütte çalışan özel sağlık indirimi karşılaştırması, doğrulanmış puantajdan eksik gün/zamlı çalışma kazancı ve ücret dışı ödemenin üç aylık SGK kapasite tahsisi.
 
 Kök dizinden çalıştır:
 
@@ -8,7 +8,7 @@ Kök dizinden çalıştır:
 ./demo/run.sh
 ```
 
-Script `.08` config’iyle servisi geçici bir portta başlatır, capabilities sözleşmesini okur, iki hesabı yapar ve sunumda kullanılabilecek karşılaştırma tablosunu terminale basar. Kalıcı veri veya demo sonucu yazmaz.
+Script `.12` config’iyle servisi geçici bir portta başlatır, capabilities sözleşmesini okur, dört API çağrısı yapar ve sunumda kullanılabilecek kırılımları terminale basar. Kalıcı veri veya demo sonucu yazmaz.
 
 Beklenen ana sonuç:
 
@@ -17,6 +17,8 @@ Beklenen ana sonuç:
 - Net ücret: 75.953,03 TL → 77.453,03 TL
 - SGK ve damga vergisi değişmez
 - Yıllık ortak limit tüketimi 10.000 TL olur
+- 60.000 TL aylık ücret, 5 ücretsiz gün ve zamlı çalışmalarla 54.666,78 TL brüte dönüşür
+- 50.000 TL ücret dışı ödemenin 30.000 TL’si açık SGK kapasitesine tahsis edilir; 20.000 TL ayrı kalır
 
 Port çakışırsa:
 

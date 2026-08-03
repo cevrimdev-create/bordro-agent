@@ -12,28 +12,27 @@ Bordro Agent; çalışan verisini saklamadan, muhasebecinin seçtiği sürümlü
 - 2/5 puan SGK indirimleri, 06111, 2026 asgari ücret desteği.
 - 4691 teknokent ve 5746 Ar-Ge/TÜBİTAK vergi rejimleri ile 5746/15746 SGK desteği.
 - Çalışanın ödediği özel sağlık/hayat/şahıs sigortası gelir vergisi indirimi.
+- İşveren özel sağlık+BES ortak SGK tavanı, vergi tahsisi ve net menfaat brütleştirmesi.
+- Nafaka, adi ücret haczi, avans ve yetkili özel kesintilerde doğrulanmış sıra ve net ücret tavanı.
+- Doğrulanmış puantajdan eksik günlü ücret, fazla çalışma ve fazla sürelerle çalışma türetimi.
+- Geriye dönük ücret/ücret dışı ödemelerde açık dönem SGK kapasitesi tahsisi.
 - Tek çalışan ve işyeri-dönem batch API’si, capabilities, kural/kaynak izi ve stateless yıllık durum.
 
 ## Elle tutulur kanıt
 
-- 8 sürümlü 2026 kural paketi.
-- 199 otomatik test; 3 Ağustos 2026 kontrolünde 199’u da geçti.
-- 4 HTTP endpoint’i.
-- `.08` paketinde 9 kazanç, 3 çalışan sigorta indirimi, 4 SGK teşviki, 2 ücret vergisi teşviki ve 1 işveren desteği.
+- 12 sürümlü 2026 kural paketi.
+- 236 otomatik test; 3 Ağustos 2026 kontrolünde 236’sı da geçti.
+- 5 HTTP endpoint’i.
+- `.12` paketinde 11 kazanç, 3 çalışan sigorta indirimi, 2 işveren menfaati, 4 net kesinti, puantaj ve geriye dönük SGK politikaları, 4 SGK teşviki, 2 ücret vergisi teşviki ve 1 işveren desteği.
 - `./demo/run.sh` ile gerçek API üzerinden çalışan karşılaştırmalı demo.
 
 ## “Bu agent olacak mı?” sorusunun cevabı
 
 Evet. En riskli temel kararlar çalışıyor: para hesabı kuruş bazında deterministik, kurallar sürümlü, servis stateless ve sonuç izlenebilir. Bugünkü doğru tanım “tamamlanmış bordro ürünü” değil; “çalışan ve pilotlanabilir bordro hesap çekirdeği”dir.
 
-## Faz 3’te kalanlar
+## Faz durumu
 
-1. İşveren tarafından ödenen özel sağlık priminin net menfaat brütleştirmesi.
-2. İşveren özel sağlık + BES için ortak %30 SGK istisna tavanı.
-3. BES’in ücret matrahı ve ticari kazanç indirimi koordinasyonu.
-4. Geriye dönük ödeme ve ilgili dönem davranışı.
-5. Eksik gün, izin ve puantajdan ücret türetme.
-6. İcra, nafaka, avans ve özel kesintiler.
+Faz 3’ün planlanan çekirdek kapsamı tamamlandı. Sıradaki ana çalışma Faz 4’te emekli/SGDP ve diğer özel hukuk/sigortalılık profillerini birbirine karıştırmadan ayrı kural paketleri olarak açmaktır.
 
 ## Dürüst riskler
 

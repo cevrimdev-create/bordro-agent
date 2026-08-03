@@ -224,6 +224,170 @@ func TestValidateIncomeTaxDeductionRules(t *testing.T) {
 	})
 }
 
+func TestLoadEmployerBenefitRuleSet(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.09.json"))
+	if err != nil {
+		t.Fatalf("load employer-benefit config: %v", err)
+	}
+	if config.RuleSetVersion != "tr-2026.09" || config.EmployerBenefitLimits == nil || len(config.EmployerBenefits) != 2 {
+		t.Fatalf("unexpected employer-benefit config: %#v", config)
+	}
+	if config.EmployerBenefitLimits.SGKExemptionMinimumWageRate.String() != "0.3" {
+		t.Fatalf("unexpected SGK exemption rate: %s", config.EmployerBenefitLimits.SGKExemptionMinimumWageRate)
+	}
+	health, exists := config.EmployerBenefit("employer_private_health_insurance")
+	if !exists || !health.IsPrivateHealthInsurance() {
+		t.Fatalf("unexpected employer private-health rule: %#v", health)
+	}
+	pension, exists := config.EmployerBenefit("employer_pension_contribution")
+	if !exists || !pension.IsPensionContribution() {
+		t.Fatalf("unexpected employer pension rule: %#v", pension)
+	}
+}
+
+func TestValidateEmployerBenefitRules(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.09.json"))
+	if err != nil {
+		t.Fatalf("load employer-benefit config: %v", err)
+	}
+
+	t.Run("rules require shared limits", func(t *testing.T) {
+		invalid := config
+		invalid.EmployerBenefitLimits = nil
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "employer_benefit_limits is required") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+
+	t.Run("SGK exemption rate cannot exceed one", func(t *testing.T) {
+		invalid := config
+		limits := *config.EmployerBenefitLimits
+		limits.SGKExemptionMinimumWageRate = money.Rate(1_000_001)
+		invalid.EmployerBenefitLimits = &limits
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "sgk_exemption_minimum_wage_rate must be between 0 and 1") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+}
+
+func TestLoadPostTaxDeductionRuleSet(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.10.json"))
+	if err != nil {
+		t.Fatalf("load post-tax deduction config: %v", err)
+	}
+	if config.RuleSetVersion != "tr-2026.10" || config.PostTaxDeductionLimits == nil || len(config.PostTaxDeductions) != 4 {
+		t.Fatalf("unexpected post-tax deduction config: %#v", config)
+	}
+	if config.PostTaxDeductionLimits.OrdinaryGarnishmentMaximumNetRate.String() != "0.25" {
+		t.Fatalf("unexpected ordinary garnishment cap: %s", config.PostTaxDeductionLimits.OrdinaryGarnishmentMaximumNetRate)
+	}
+	ordinary, exists := config.PostTaxDeduction("ordinary_wage_garnishment")
+	if !exists || ordinary.Kind != PostTaxDeductionKindOrdinaryGarnishment || !ordinary.AllowsCalculationKind(PostTaxCalculationKindRate) {
+		t.Fatalf("unexpected ordinary garnishment rule: %#v", ordinary)
+	}
+}
+
+func TestValidatePostTaxDeductionRules(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.10.json"))
+	if err != nil {
+		t.Fatalf("load post-tax deduction config: %v", err)
+	}
+
+	t.Run("rules require limits", func(t *testing.T) {
+		invalid := config
+		invalid.PostTaxDeductionLimits = nil
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "post_tax_deduction_limits is required") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+
+	t.Run("ordinary garnishment cap cannot exceed one", func(t *testing.T) {
+		invalid := config
+		limits := *config.PostTaxDeductionLimits
+		limits.OrdinaryGarnishmentMaximumNetRate = money.Rate(1_000_001)
+		invalid.PostTaxDeductionLimits = &limits
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "ordinary_garnishment_maximum_net_rate must be between 0 and 1") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+}
+
+func TestLoadTimekeepingRuleSet(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.11.json"))
+	if err != nil {
+		t.Fatalf("load timekeeping config: %v", err)
+	}
+	policy := config.TimekeepingPolicy
+	if config.RuleSetVersion != "tr-2026.11" || policy == nil || len(config.EarningTypes) != 11 {
+		t.Fatalf("unexpected timekeeping config: %#v", config)
+	}
+	if policy.SalaryMonthDays != 30 || policy.MonthlyNormalHours != 225 || policy.OvertimePayMultiplier.String() != "1.5" || policy.ExtraHoursPayMultiplier.String() != "1.25" {
+		t.Fatalf("unexpected timekeeping policy: %#v", policy)
+	}
+	if policy.AnnualOvertimeMaximumMinutes != 16200 {
+		t.Fatalf("unexpected annual overtime cap: %d", policy.AnnualOvertimeMaximumMinutes)
+	}
+}
+
+func TestValidateTimekeepingPolicy(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.11.json"))
+	if err != nil {
+		t.Fatalf("load timekeeping config: %v", err)
+	}
+
+	t.Run("generated earning must exist", func(t *testing.T) {
+		invalid := config
+		policy := *config.TimekeepingPolicy
+		policy.OvertimeEarningCode = "missing"
+		invalid.TimekeepingPolicy = &policy
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "references unknown earning code missing") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+
+	t.Run("premium multipliers must exceed one", func(t *testing.T) {
+		invalid := config
+		policy := *config.TimekeepingPolicy
+		policy.OvertimePayMultiplier = money.Rate(1_000_000)
+		invalid.TimekeepingPolicy = &policy
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "overtime_pay_multiplier must be greater than 1") {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+	})
+}
+
+func TestLoadRetroactiveSGKRuleSet(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.12.json"))
+	if err != nil {
+		t.Fatalf("load retroactive SGK config: %v", err)
+	}
+	policy := config.RetroactiveSGKPolicy
+	if config.RuleSetVersion != "tr-2026.12" || policy == nil {
+		t.Fatalf("unexpected retroactive SGK config: %#v", config)
+	}
+	if !policy.WageUsesEarningPeriod || policy.NonWageFollowingMonths != 2 {
+		t.Fatalf("unexpected retroactive SGK policy: %#v", policy)
+	}
+}
+
+func TestValidateRetroactiveSGKPolicy(t *testing.T) {
+	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.12.json"))
+	if err != nil {
+		t.Fatalf("load retroactive SGK config: %v", err)
+	}
+	invalid := config
+	policy := *config.RetroactiveSGKPolicy
+	policy.WageUsesEarningPeriod = false
+	policy.NonWageFollowingMonths = -1
+	invalid.RetroactiveSGKPolicy = &policy
+	err = invalid.Validate()
+	for _, expected := range []string{"wage_uses_earning_period must be true", "non_wage_following_months cannot be negative"} {
+		if err == nil || !strings.Contains(err.Error(), expected) {
+			t.Fatalf("validation error %v does not contain %q", err, expected)
+		}
+	}
+}
+
 func TestValidateEmployerSupportRule(t *testing.T) {
 	config, err := LoadFile(filepath.Join("..", "..", "config", "tr-2026.03.json"))
 	if err != nil {
