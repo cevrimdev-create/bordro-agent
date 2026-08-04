@@ -26,32 +26,36 @@ func TestOpenAPIContractIsValidJSONAndListsRoutes(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatalf("decode OpenAPI contract: %v", err)
 	}
-	if document.OpenAPI != "3.1.0" || document.Info.Version != "0.13.0" {
+	if document.OpenAPI != "3.1.0" || document.Info.Version != "0.14.0" {
 		t.Fatalf("unexpected OpenAPI identity: version=%q api=%q", document.OpenAPI, document.Info.Version)
 	}
-	for _, route := range []string{"/healthz", "/v1/capabilities", "/v1/calculate", "/v1/calculate-batch", "/v1/allocate-retroactive-sgk"} {
+	for _, route := range []string{"/healthz", "/v1/capabilities", "/v1/configs/validate", "/v1/calculate", "/v1/calculate-with-config", "/v1/calculate-batch", "/v1/calculate-batch-with-config", "/v1/allocate-retroactive-sgk", "/v1/allocate-retroactive-sgk-with-config"} {
 		if _, exists := document.Paths[route]; !exists {
 			t.Errorf("OpenAPI contract is missing route %s", route)
 		}
 	}
-	for _, schema := range []string{"CalculationInput", "CalculationResult", "IncomeTaxDeductionClaim", "IncomeTaxDeductionLineItem", "IncomeTaxDeductionLimitsCapability", "IncomeTaxDeductionCapability", "EmployerBenefitClaim", "EmployerBenefitLineItem", "EmployerBenefitLimitsCapability", "EmployerBenefitCapability", "PostTaxDeductionClaim", "PostTaxDeductionLineItem", "PostTaxDeductionLimitsCapability", "PostTaxDeductionCapability", "TimekeepingInput", "TimekeepingDerivation", "TimekeepingPolicyCapability", "RetroactiveSGKAllocationInput", "RetroactiveSGKPeriodInput", "RetroactiveSGKAllocationResult", "RetroactiveSGKPeriodAllocation", "RetroactiveSGKPolicyCapability", "WageTaxIncentiveClaim", "WageTaxIncentiveLineItem", "WageTaxIncentiveCapability", "EarningSegment", "EarningLineItem", "EarningSegmentLineItem", "EarningCapability", "EarningBaseTreatmentCapability", "EarningBaseTreatmentPeriodCapability", "BatchCalculationInput", "BatchCalculationResult", "BatchCalculationTotals", "EmployerSupportReconciliationInput", "EmployerSupportReconciliationResult", "CapabilitiesResponse", "ErrorResponse"} {
+	for _, schema := range []string{"CallerRuleConfig", "CallerConfigMetadata", "CallerConfigValidationResponse", "CallerConfigCalculationRequest", "CallerConfigBatchRequest", "CallerConfigRetroactiveSGKRequest", "CallerConfigCalculationResponse", "CallerConfigBatchResponse", "CallerConfigRetroactiveSGKResponse", "CalculationInput", "CalculationResult", "IncomeTaxDeductionClaim", "IncomeTaxDeductionLineItem", "IncomeTaxDeductionLimitsCapability", "IncomeTaxDeductionCapability", "EmployerBenefitClaim", "EmployerBenefitLineItem", "EmployerBenefitLimitsCapability", "EmployerBenefitCapability", "PostTaxDeductionClaim", "PostTaxDeductionLineItem", "PostTaxDeductionLimitsCapability", "PostTaxDeductionCapability", "TimekeepingInput", "TimekeepingDerivation", "TimekeepingPolicyCapability", "RetroactiveSGKAllocationInput", "RetroactiveSGKPeriodInput", "RetroactiveSGKAllocationResult", "RetroactiveSGKPeriodAllocation", "RetroactiveSGKPolicyCapability", "WageTaxIncentiveClaim", "WageTaxIncentiveLineItem", "WageTaxIncentiveCapability", "EarningSegment", "EarningLineItem", "EarningSegmentLineItem", "EarningCapability", "EarningBaseTreatmentCapability", "EarningBaseTreatmentPeriodCapability", "BatchCalculationInput", "BatchCalculationResult", "BatchCalculationTotals", "EmployerSupportReconciliationInput", "EmployerSupportReconciliationResult", "CapabilitiesResponse", "ErrorResponse"} {
 		if _, exists := document.Components.Schemas[schema]; !exists {
 			t.Errorf("OpenAPI contract is missing schema %s", schema)
 		}
 	}
 	for schemaName, requiredProperties := range map[string][]string{
-		"Earning":                        {"facts", "segments"},
-		"EarningLineItem":                {"segments"},
-		"EarningCapability":              {"maximum_unit_amount", "required_claim_facts"},
-		"EarningBaseTreatmentCapability": {"periods"},
-		"PriorState":                     {"cumulative_insurance_pension_deduction_before_period"},
-		"CalculationInput":               {"income_tax_deductions", "employer_benefits", "post_tax_deductions", "timekeeping", "tax_deduction_allocation_priority", "wage_tax_incentives"},
-		"Bases":                          {"income_tax_base_before_deductions", "income_tax_deductions", "employer_benefit_gross_up", "employer_benefit_settlement", "employer_pension_business_deduction"},
-		"CalculationResult":              {"income_tax_deductions", "employer_benefits", "post_tax_deductions", "timekeeping", "net_pay_before_post_tax_deductions", "employer_tax_incentives"},
-		"BatchCalculationTotals":         {"income_tax_deductions_total"},
-		"CapabilitiesResponse":           {"income_tax_deduction_limits", "income_tax_deductions", "employer_benefit_limits", "employer_benefits", "post_tax_deduction_limits", "post_tax_deductions", "timekeeping_policy", "retroactive_sgk_policy", "wage_tax_incentives"},
-		"RetroactiveSGKAllocationInput":  {"payment_kind", "earning_period", "payment_period", "periods"},
-		"RetroactiveSGKAllocationResult": {"allocations", "allocated_amount", "unallocated_amount", "allocation_status"},
+		"CallerConfigMetadata":              {"trust", "stored", "legal_approval_verified", "rule_set_sha256"},
+		"CallerConfigCalculationRequest":    {"config", "calculation"},
+		"CallerConfigBatchRequest":          {"config", "batch"},
+		"CallerConfigRetroactiveSGKRequest": {"config", "allocation"},
+		"Earning":                           {"facts", "segments"},
+		"EarningLineItem":                   {"segments"},
+		"EarningCapability":                 {"maximum_unit_amount", "required_claim_facts"},
+		"EarningBaseTreatmentCapability":    {"periods"},
+		"PriorState":                        {"cumulative_insurance_pension_deduction_before_period"},
+		"CalculationInput":                  {"income_tax_deductions", "employer_benefits", "post_tax_deductions", "timekeeping", "tax_deduction_allocation_priority", "wage_tax_incentives"},
+		"Bases":                             {"income_tax_base_before_deductions", "income_tax_deductions", "employer_benefit_gross_up", "employer_benefit_settlement", "employer_pension_business_deduction"},
+		"CalculationResult":                 {"income_tax_deductions", "employer_benefits", "post_tax_deductions", "timekeeping", "net_pay_before_post_tax_deductions", "employer_tax_incentives"},
+		"BatchCalculationTotals":            {"income_tax_deductions_total"},
+		"CapabilitiesResponse":              {"income_tax_deduction_limits", "income_tax_deductions", "employer_benefit_limits", "employer_benefits", "post_tax_deduction_limits", "post_tax_deductions", "timekeeping_policy", "retroactive_sgk_policy", "wage_tax_incentives"},
+		"RetroactiveSGKAllocationInput":     {"payment_kind", "earning_period", "payment_period", "periods"},
+		"RetroactiveSGKAllocationResult":    {"allocations", "allocated_amount", "unallocated_amount", "allocation_status"},
 	} {
 		var schema struct {
 			Properties map[string]json.RawMessage `json:"properties"`

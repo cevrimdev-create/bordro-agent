@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Bordro Agent API",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "description": "Stateless, config-driven Türkiye payroll calculation API. The current service has no built-in authentication and must be placed behind a trusted gateway before public deployment."
   },
   "paths": {
@@ -38,6 +38,43 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/configs/validate": {
+      "post": {
+        "operationId": "validateCallerRuleConfig",
+        "summary": "Strictly validate one caller-supplied rule config without storing it",
+        "description": "The request body is the rule config itself. Validation proves only schema and engine-contract compatibility; it does not verify legal or accounting approval. The SHA-256 identity is calculated from the exact JSON-object bytes after trimming whitespace outside the object.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CallerRuleConfig" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Config is structurally valid and was not stored",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CallerConfigValidationResponse" } } }
+          },
+          "400": {
+            "description": "Malformed or non-singular JSON body",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "413": {
+            "description": "Caller config exceeds 512 KiB",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "415": {
+            "description": "Content-Type is not application/json",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "422": {
+            "description": "Config decoding or semantic validation failed",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
           }
         }
       }
@@ -106,6 +143,43 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/calculate-with-config": {
+      "post": {
+        "operationId": "calculatePayrollWithCallerConfig",
+        "summary": "Calculate one employee with a caller-supplied config",
+        "description": "The config is strictly validated, used only for this request and discarded. The calculation identity must match the supplied profile_id and rule_set_version.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CallerConfigCalculationRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful calculation with an unverified caller-supplied config",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CallerConfigCalculationResponse" } } }
+          },
+          "400": {
+            "description": "Malformed, non-singular or unknown-field JSON body",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "413": {
+            "description": "Caller config exceeds 512 KiB",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "415": {
+            "description": "Content-Type is not application/json",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "422": {
+            "description": "Config or calculation validation failed",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "500": {
+            "description": "Unexpected calculation failure",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
           }
         }
       }
@@ -179,6 +253,43 @@
         }
       }
     },
+    "/v1/calculate-batch-with-config": {
+      "post": {
+        "operationId": "calculatePayrollBatchWithCallerConfig",
+        "summary": "Calculate one atomic workplace batch with a caller-supplied config",
+        "description": "The config is validated once, applied to the complete batch and discarded. Existing batch cohort and employer-support reconciliation rules remain unchanged.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CallerConfigBatchRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful batch calculation with an unverified caller-supplied config",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CallerConfigBatchResponse" } } }
+          },
+          "400": {
+            "description": "Malformed, non-singular or unknown-field JSON body",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "413": {
+            "description": "Caller config exceeds 512 KiB",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "415": {
+            "description": "Content-Type is not application/json",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "422": {
+            "description": "Config, employee, cohort or workplace reconciliation validation failed",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "500": {
+            "description": "Unexpected batch calculation failure",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    },
     "/v1/allocate-retroactive-sgk": {
       "post": {
         "operationId": "allocateRetroactiveSGK",
@@ -219,10 +330,141 @@
           }
         }
       }
+    },
+    "/v1/allocate-retroactive-sgk-with-config": {
+      "post": {
+        "operationId": "allocateRetroactiveSGKWithCallerConfig",
+        "summary": "Allocate retroactive SGK earnings with a caller-supplied config",
+        "description": "The config is strictly validated, applied only to this allocation and discarded.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CallerConfigRetroactiveSGKRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful allocation with an unverified caller-supplied config",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CallerConfigRetroactiveSGKResponse" } } }
+          },
+          "400": {
+            "description": "Malformed, non-singular or unknown-field JSON body",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "413": {
+            "description": "Caller config exceeds 512 KiB",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "415": {
+            "description": "Content-Type is not application/json",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "422": {
+            "description": "Config, payment classification or period-capacity validation failed",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "500": {
+            "description": "Unexpected allocation failure",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "CallerRuleConfig": {
+        "type": "object",
+        "description": "Complete rule config using the same strict schema as bundled config/tr-*.json artifacts. The identity fields below are shown explicitly; all rates, rule references, catalogs and sources required by the selected schema_version must also be present. Maximum transmitted size is 512 KiB.",
+        "required": ["schema_version", "profile_id", "rule_set_version", "valid_from", "valid_to", "currency"],
+        "properties": {
+          "schema_version": { "type": "string", "enum": ["1", "2"] },
+          "profile_id": { "type": "string", "minLength": 1 },
+          "rule_set_version": { "type": "string", "minLength": 1 },
+          "valid_from": { "type": "string", "format": "date" },
+          "valid_to": { "type": "string", "format": "date" },
+          "currency": { "type": "string", "const": "TRY" }
+        },
+        "additionalProperties": true
+      },
+      "CallerConfigMetadata": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "profile_id", "rule_set_version", "rule_set_sha256", "valid_from", "valid_to", "currency", "trust", "stored", "legal_approval_verified"],
+        "properties": {
+          "schema_version": { "type": "string" },
+          "profile_id": { "type": "string" },
+          "rule_set_version": { "type": "string" },
+          "rule_set_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "valid_from": { "type": "string", "format": "date" },
+          "valid_to": { "type": "string", "format": "date" },
+          "currency": { "type": "string", "const": "TRY" },
+          "trust": { "type": "string", "const": "caller_supplied_unverified" },
+          "stored": { "type": "boolean", "const": false },
+          "legal_approval_verified": { "type": "boolean", "const": false }
+        }
+      },
+      "CallerConfigValidationResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["valid", "config"],
+        "properties": {
+          "valid": { "type": "boolean", "const": true },
+          "config": { "$ref": "#/components/schemas/CallerConfigMetadata" }
+        }
+      },
+      "CallerConfigCalculationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["config", "calculation"],
+        "properties": {
+          "config": { "$ref": "#/components/schemas/CallerRuleConfig" },
+          "calculation": { "$ref": "#/components/schemas/CalculationInput" }
+        }
+      },
+      "CallerConfigBatchRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["config", "batch"],
+        "properties": {
+          "config": { "$ref": "#/components/schemas/CallerRuleConfig" },
+          "batch": { "$ref": "#/components/schemas/BatchCalculationInput" }
+        }
+      },
+      "CallerConfigRetroactiveSGKRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["config", "allocation"],
+        "properties": {
+          "config": { "$ref": "#/components/schemas/CallerRuleConfig" },
+          "allocation": { "$ref": "#/components/schemas/RetroactiveSGKAllocationInput" }
+        }
+      },
+      "CallerConfigCalculationResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["config", "result"],
+        "properties": {
+          "config": { "$ref": "#/components/schemas/CallerConfigMetadata" },
+          "result": { "$ref": "#/components/schemas/CalculationResult" }
+        }
+      },
+      "CallerConfigBatchResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["config", "result"],
+        "properties": {
+          "config": { "$ref": "#/components/schemas/CallerConfigMetadata" },
+          "result": { "$ref": "#/components/schemas/BatchCalculationResult" }
+        }
+      },
+      "CallerConfigRetroactiveSGKResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["config", "result"],
+        "properties": {
+          "config": { "$ref": "#/components/schemas/CallerConfigMetadata" },
+          "result": { "$ref": "#/components/schemas/RetroactiveSGKAllocationResult" }
+        }
+      },
       "Money": {
         "type": "string",
         "pattern": "^-?[0-9]+\\.[0-9]{2}$",

@@ -20,6 +20,8 @@ type Server struct {
 	config     rules.Config
 }
 
+const maxRequestBodyBytes int64 = 1 << 20
+
 type capabilitiesResponse struct {
 	ProfileID                string                              `json:"profile_id"`
 	RuleSetVersion           string                              `json:"rule_set_version"`
@@ -208,9 +210,13 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /v1/capabilities", s.capabilities)
+	mux.HandleFunc("POST /v1/configs/validate", s.validateCallerConfig)
 	mux.HandleFunc("POST /v1/calculate", s.calculate)
+	mux.HandleFunc("POST /v1/calculate-with-config", s.calculateWithConfig)
 	mux.HandleFunc("POST /v1/calculate-batch", s.calculateBatch)
+	mux.HandleFunc("POST /v1/calculate-batch-with-config", s.calculateBatchWithConfig)
 	mux.HandleFunc("POST /v1/allocate-retroactive-sgk", s.allocateRetroactiveSGK)
+	mux.HandleFunc("POST /v1/allocate-retroactive-sgk-with-config", s.allocateRetroactiveSGKWithConfig)
 	return noStoreHeaders(mux)
 }
 
@@ -513,7 +519,7 @@ func (s *Server) calculate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input domain.CalculationInput
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_json", err.Error(), nil)
@@ -547,7 +553,7 @@ func (s *Server) calculateBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input domain.BatchCalculationInput
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_json", err.Error(), nil)
@@ -581,7 +587,7 @@ func (s *Server) allocateRetroactiveSGK(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var input domain.RetroactiveSGKAllocationInput
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_json", err.Error(), nil)

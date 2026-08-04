@@ -473,20 +473,31 @@ func LoadFile(path string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("read config %q: %w", path, err)
 	}
+	config, err := LoadJSON(data)
+	if err != nil {
+		return Config{}, fmt.Errorf("load config %q: %w", path, err)
+	}
+	return config, nil
+}
+
+// LoadJSON decodes and validates one immutable rule-set JSON artifact. The
+// SHA-256 identity is calculated from the exact bytes supplied by the caller;
+// the config is never normalized or re-encoded before hashing.
+func LoadJSON(data []byte) (Config, error) {
 	var config Config
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&config); err != nil {
-		return Config{}, fmt.Errorf("decode config %q: %w", path, err)
+		return Config{}, fmt.Errorf("decode config: %w", err)
 	}
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
 		if err == nil {
 			err = errors.New("config must contain exactly one JSON object")
 		}
-		return Config{}, fmt.Errorf("decode config %q: trailing data: %w", path, err)
+		return Config{}, fmt.Errorf("decode config: trailing data: %w", err)
 	}
 	if err := config.Validate(); err != nil {
-		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
+		return Config{}, fmt.Errorf("validate config: %w", err)
 	}
 	config.ArtifactSHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
 	return config, nil

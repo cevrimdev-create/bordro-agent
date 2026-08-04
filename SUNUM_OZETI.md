@@ -17,12 +17,13 @@ Bordro Agent; çalışan verisini saklamadan, muhasebecinin seçtiği sürümlü
 - Doğrulanmış puantajdan eksik günlü ücret, fazla çalışma ve fazla sürelerle çalışma türetimi.
 - Geriye dönük ücret/ücret dışı ödemelerde açık dönem SGK kapasitesi tahsisi.
 - Tek çalışan ve işyeri-dönem batch API’si, capabilities, kural/kaynak izi ve stateless yıllık durum.
+- Dışarıdan gönderilen config’i saklamadan doğrulayan ve tekil/batch/geriye dönük hesapta kullanan caller-config API’si.
 
 ## Elle tutulur kanıt
 
 - 12 sürümlü 2026 kural paketi.
-- 236 otomatik test; 3 Ağustos 2026 kontrolünde 236’sı da geçti.
-- 5 HTTP endpoint’i.
+- 245 otomatik test; 4 Ağustos 2026 kontrolünde 245’i de geçti.
+- 9 HTTP endpoint’i.
 - `.12` paketinde 11 kazanç, 3 çalışan sigorta indirimi, 2 işveren menfaati, 4 net kesinti, puantaj ve geriye dönük SGK politikaları, 4 SGK teşviki, 2 ücret vergisi teşviki ve 1 işveren desteği.
 - `./demo/run.sh` ile gerçek API üzerinden çalışan karşılaştırmalı demo.
 

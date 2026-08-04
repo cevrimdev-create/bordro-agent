@@ -46,7 +46,7 @@ API’yi başlat:
 go run ./cmd/bordro-api -config config/tr-2026.12.json -addr :8080
 ```
 
-Servis `POST /v1/calculate`, `POST /v1/calculate-batch`, `POST /v1/allocate-retroactive-sgk`, `GET /v1/capabilities` ve `GET /healthz` endpoint’lerini açar.
+Servis sabit deployment config’i için `POST /v1/calculate`, `POST /v1/calculate-batch` ve `POST /v1/allocate-retroactive-sgk` endpoint’lerini açar. Dışarıdan sağlanan config’ler `POST /v1/configs/validate`, `POST /v1/calculate-with-config`, `POST /v1/calculate-batch-with-config` ve `POST /v1/allocate-retroactive-sgk-with-config` üzerinden hiçbir veri saklanmadan kullanılabilir. `GET /v1/capabilities` ve `GET /healthz` yalnız deployment config’ini açıklar.
 
 Makine-okunabilir HTTP sözleşmesi [`api/openapi.json`](api/openapi.json) içindedir. OpenAPI dosyası tek çalışan, işyeri-dönem batch ve geriye dönük SGK tahsis endpoint’lerini; capabilities/health yanıtlarını, strict request alanlarını ve hata modellerini tanımlar.
 
@@ -57,6 +57,35 @@ curl -sS http://localhost:8080/v1/capabilities
 ```
 
 Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Her kazanç için miktar birimi, varsa kabul edilen azami birim tutar, nakit ödenip ödenmediği, işveren maliyetine girip girmediği, SGK/GV/damga matrah davranışları, tarihli istisna `periods` dizileri ve gerekli doğrulanmış `required_claim_facts` ilan edilir. Çalışan sigorta primi indirimleri `income_tax_deductions`, işveren özel sağlık/BES kuralları `employer_benefits`, net kesintiler `post_tax_deductions`, puantaj aritmetiği `timekeeping_policy`, geriye dönük tahsis davranışı `retroactive_sgk_policy`, SGK teşvikleri `incentives`, 4691/5746 ücret rejimleri `wage_tax_incentives` ve işyeri bazlı krediler `employer_supports` altında gösterilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
+
+## Dışarıdan config kullanımı
+
+Caller-supplied config akışı upload-once/config-id modeli değildir. Config, ilgili hesap isteğinde JSON nesnesi olarak taşınır; servis config’i strict şemayla doğrular, nesnenin dışındaki boşluk hariç exact byte içeriğinden SHA-256 üretir, yalnız o çağrı için geçici engine oluşturur ve config’i saklamaz. Tek config en fazla 512 KiB, toplam HTTP gövdesi en fazla 1 MiB olabilir.
+
+Önce config’i tek başına doğrula:
+
+```bash
+curl -sS http://localhost:8080/v1/configs/validate \
+  -H 'Content-Type: application/json' \
+  --data-binary @config/tr-2026.12.json
+```
+
+Ardından config ile hesap girdisini tek envelope içinde gönder:
+
+```json
+{
+  "config": { "...": "tam kural paketi" },
+  "calculation": { "...": "CalculationInput" }
+}
+```
+
+Çalıştırılabilir örnek:
+
+```bash
+./demo/run-custom-config.sh
+```
+
+Başarılı yanıt `config.trust = "caller_supplied_unverified"`, `config.stored = false` ve `config.legal_approval_verified = false` alanlarını açıkça taşır. `valid: true` yalnız teknik şema/engine uyumluluğudur; mevzuat veya muhasebe onayı değildir. Ayrıntılı sözleşme ve curl örnekleri [`docs/CUSTOM_CONFIG_API.md`](docs/CUSTOM_CONFIG_API.md) içindedir.
 
 ## Render deploy
 
@@ -350,7 +379,7 @@ Mutabakat eksikse, onaylanmamışsa veya toplamlar farklıysa endpoint `422 vali
 
 ## Stateless sınırı
 
-Servis config’i bellekte okur; çalışan verisini, batch içeriğini, istek gövdesini veya `prior_state` değerini kalıcı olarak yazmaz. Kümülatif gelir vergisi matrahını, asgari ücret istisnası matrahını ve sigorta/BES ortak yıllık limit tüketimini saklama, sonraki çağrıda `prior_state` olarak geri gönderme görevi çağıran sisteme aittir. `.08` paketinde üç kümülatif alan da açıkça gönderilmelidir.
+Servis deployment config’ini bellekte okur; caller-supplied config’i ise yalnız ilgili çağrı süresince kullanır. Config’i, çalışan verisini, batch içeriğini, istek gövdesini veya `prior_state` değerini kalıcı olarak yazmaz. Kümülatif gelir vergisi matrahını, asgari ücret istisnası matrahını ve sigorta/BES ortak yıllık limit tüketimini saklama, sonraki çağrıda `prior_state` olarak geri gönderme görevi çağıran sisteme aittir. `.08` ve sonraki paketlerde üç kümülatif alan da açıkça gönderilmelidir.
 
 Config sürümleri değiştirilemez release artefaktları gibi ele alınmalıdır. Servis yüklenen dosyanın tam byte içeriğinden SHA-256 üretir ve bunu `rule_set_sha256` olarak health, capabilities ve hesap sonucunda döndürür. Geçmiş bordroyu yeniden üretmek için çağıran sistem kullanılan config sürümünü, `rule_set_sha256` değerini, input’u ve sonucu kendi tarafında saklamalıdır.
 

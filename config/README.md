@@ -2,6 +2,8 @@
 
 Bu klasördeki JSON, çalışan kaydı değil; belirli bir dönem için değiştirilemez kural paketidir. Muhasebeci yeni dönem veya mevzuat değişikliği için mevcut dosyayı yerinde değiştirmek yerine yeni `rule_set_version` ile yeni bir dosya hazırlamalıdır.
 
+Paketler deployment sırasında `-config` ile yüklenebildiği gibi dış entegrasyonlarda `POST /v1/configs/validate` ve `*-with-config` endpoint’lerine de gönderilebilir. Dış config kalıcı kaydedilmez; strict doğrulanır, JSON nesnesinin dışındaki boşluk hariç exact byte’larından hash üretilir ve yalnız ilgili hesap çağrısında kullanılır. Bu teknik kabul muhasebeci/hukuk onayı anlamına gelmez.
+
 Servis config yüklenirken dosyanın tam byte içeriğinden SHA-256 üretir. Bu kimlik JSON içine elle yazılmaz; `rule_set_sha256` olarak health, capabilities ve hesap sonucunda döndürülür. Aynı `rule_set_version` altında dosya içeriğinin değiştirilmesi hash’i değiştirir ve artefakt bütünlüğü farkını görünür kılar.
 
 ## Alanların sorumluluğu

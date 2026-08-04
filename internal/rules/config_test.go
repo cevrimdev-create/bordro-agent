@@ -1,6 +1,8 @@
 package rules
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +11,29 @@ import (
 
 	"github.com/cevrim/bordro-agent/internal/money"
 )
+
+func TestLoadJSONRecordsExactCallerArtifactDigest(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "config", "tr-2026.12.json"))
+	if err != nil {
+		t.Fatalf("read fixture config: %v", err)
+	}
+	config, err := LoadJSON(data)
+	if err != nil {
+		t.Fatalf("load JSON config: %v", err)
+	}
+	want := fmt.Sprintf("%x", sha256.Sum256(data))
+	if config.ArtifactSHA256 != want {
+		t.Fatalf("artifact digest: got %q, want %q", config.ArtifactSHA256, want)
+	}
+
+	modified, err := LoadJSON(append(append([]byte(nil), data...), '\n'))
+	if err != nil {
+		t.Fatalf("load whitespace-modified JSON config: %v", err)
+	}
+	if modified.ArtifactSHA256 == config.ArtifactSHA256 {
+		t.Fatal("exact caller artifact digest did not change with transmitted bytes")
+	}
+}
 
 func TestLoadFileRejectsTrailingJSON(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))

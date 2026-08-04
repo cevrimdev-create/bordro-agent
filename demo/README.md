@@ -25,3 +25,19 @@ Port çakışırsa:
 ```bash
 BORDRO_DEMO_PORT=18081 ./demo/run.sh
 ```
+
+## Dış config demosu
+
+Çalışan bir API’ye config’i kalıcı yüklemeden doğrulatıp aynı config’le hesap yapmak için:
+
+```bash
+BORDRO_BASE_URL=https://bordro-agent.onrender.com ./demo/run-custom-config.sh
+```
+
+Varsayılan config `config/tr-2026.12.json`, hesap girdisi `demo/request-standard.json` olur. Farklı dosyalar ilk iki argümanla verilebilir:
+
+```bash
+./demo/run-custom-config.sh config/firma-abc-2026-v1.json demo/firma-abc-request.json
+```
+
+Script yalnız geçici bir envelope dosyası oluşturur ve çıkışta siler. Servis config’i veya bordro girdisini saklamaz.
