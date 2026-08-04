@@ -80,7 +80,7 @@ Sunum cümlesi: “Stateless olmak geçmişi yok saymak değil; geçmiş için g
 
 ## Dürüst ürün sınırı
 
-Bugünkü sürüm özel sektör 4/a hesap çekirdeğidir. Emekli/SGDP, 4/c ve diğer özel profiller Faz 4’te ayrı kural paketleri olacaktır. MUPHB, banka, muhasebe ve PDF çıktıları sonraki adapter fazındadır. Üretim öncesinde config paketleri muhasebeci/hukuk onayından geçirilmeli ve servis güvenilir bir gateway arkasında çalıştırılmalıdır.
+Bugünkü sürüm özel sektör 4/a hesap çekirdeğidir. Emekli/SGDP, 4/c ve diğer özel profiller Faz 4’te ayrı kural paketleri olacaktır. MUPHB, banka, muhasebe ve PDF çıktıları sonraki adapter fazındadır. Üretim öncesinde config paketleri muhasebeci/hukuk onayından geçirilmeli; fail-closed ortak Bearer anahtarına ek olarak tenant yetkilendirmesi ve rate limiting sağlayan güvenilir bir gateway kullanılmalıdır.
 
 ## Kapanış cümlesi
 

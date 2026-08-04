@@ -8,3 +8,6 @@ services:
     dockerContext: .
     healthCheckPath: /healthz
     autoDeployTrigger: commit
+    envVars:
+      - key: BORDRO_API_KEY
+        sync: false

@@ -10,13 +10,16 @@ Bu akış, çağıranın hazırladığı kural paketini Bordro Agent üzerinde k
 - Config en fazla 512 KiB, config ile hesap girdisinin toplamı en fazla 1 MiB olabilir.
 - Unknown field, ikinci JSON nesnesi ve desteklenmeyen kural türleri reddedilir.
 - Config veya personel girdisi uygulama tarafından kalıcı olarak yazılmaz.
+- `/healthz` dışındaki tüm endpoint’ler en az 32 karakterlik `BORDRO_API_KEY` değerini `Authorization: Bearer` başlığında ister.
 
 ## 1. Config doğrulama
 
 ```bash
 BASE_URL="https://bordro-agent.onrender.com"
+API_KEY="...secret manager'dan alınan değer..."
 
 curl -sS "$BASE_URL/v1/configs/validate" \
+  -H "Authorization: Bearer $API_KEY" \
   -H 'Content-Type: application/json' \
   --data-binary @config/tr-2026.12.json
 ```
@@ -53,6 +56,7 @@ command cat demo/request-standard.json >> /tmp/bordro-with-config.json
 printf '}' >> /tmp/bordro-with-config.json
 
 curl -sS "$BASE_URL/v1/calculate-with-config" \
+  -H "Authorization: Bearer $API_KEY" \
   -H 'Content-Type: application/json' \
   --data-binary @/tmp/bordro-with-config.json
 ```

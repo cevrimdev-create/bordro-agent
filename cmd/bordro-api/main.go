@@ -34,7 +34,13 @@ func main() {
 	}
 
 	calculator := engine.New(config)
-	server := api.NewHTTPServer(api.NewServer(calculator, config).Handler(), *address)
+	authenticator, err := api.NewAPIKeyAuthenticator(os.Getenv("BORDRO_API_KEY"))
+	if err != nil {
+		slog.Error("API kimlik doğrulaması yapılandırılamadı", "error", err)
+		os.Exit(1)
+	}
+	handler := authenticator.Handler(api.NewServer(calculator, config).Handler())
+	server := api.NewHTTPServer(handler, *address)
 
 	serverErrors := make(chan error, 1)
 	go func() {

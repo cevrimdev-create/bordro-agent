@@ -43,8 +43,11 @@ go run ./cmd/bordro-api -config config/tr-2026.12.json -validate-config
 API’yi başlat:
 
 ```bash
+export BORDRO_API_KEY='yerel-gelistirme-icin-en-az-32-karakter'
 go run ./cmd/bordro-api -config config/tr-2026.12.json -addr :8080
 ```
+
+Sunucu `BORDRO_API_KEY` olmadan veya anahtar 32 karakterden kısaysa başlamaz. `GET /healthz` platform sağlık kontrolü için anonimdir; diğer tüm endpoint’ler `Authorization: Bearer` başlığı ister.
 
 Servis sabit deployment config’i için `POST /v1/calculate`, `POST /v1/calculate-batch` ve `POST /v1/allocate-retroactive-sgk` endpoint’lerini açar. Dışarıdan sağlanan config’ler `POST /v1/configs/validate`, `POST /v1/calculate-with-config`, `POST /v1/calculate-batch-with-config` ve `POST /v1/allocate-retroactive-sgk-with-config` üzerinden hiçbir veri saklanmadan kullanılabilir. `GET /v1/capabilities` ve `GET /healthz` yalnız deployment config’ini açıklar.
 
@@ -53,7 +56,8 @@ Makine-okunabilir HTTP sözleşmesi [`api/openapi.json`](api/openapi.json) için
 ## Aktif kural paketini keşfetme
 
 ```bash
-curl -sS http://localhost:8080/v1/capabilities
+curl -sS http://localhost:8080/v1/capabilities \
+  -H "Authorization: Bearer $BORDRO_API_KEY"
 ```
 
 Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Her kazanç için miktar birimi, varsa kabul edilen azami birim tutar, nakit ödenip ödenmediği, işveren maliyetine girip girmediği, SGK/GV/damga matrah davranışları, tarihli istisna `periods` dizileri ve gerekli doğrulanmış `required_claim_facts` ilan edilir. Çalışan sigorta primi indirimleri `income_tax_deductions`, işveren özel sağlık/BES kuralları `employer_benefits`, net kesintiler `post_tax_deductions`, puantaj aritmetiği `timekeeping_policy`, geriye dönük tahsis davranışı `retroactive_sgk_policy`, SGK teşvikleri `incentives`, 4691/5746 ücret rejimleri `wage_tax_incentives` ve işyeri bazlı krediler `employer_supports` altında gösterilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
@@ -66,6 +70,7 @@ Caller-supplied config akışı upload-once/config-id modeli değildir. Config, 
 
 ```bash
 curl -sS http://localhost:8080/v1/configs/validate \
+  -H "Authorization: Bearer $BORDRO_API_KEY" \
   -H 'Content-Type: application/json' \
   --data-binary @config/tr-2026.12.json
 ```
@@ -91,14 +96,15 @@ Başarılı yanıt `config.trust = "caller_supplied_unverified"`, `config.stored
 
 Kök dizindeki `Dockerfile` ve `render.yaml`, Render Blueprint ile Docker tabanlı web servisi oluşturmak için hazırdır. GitHub repo bağlandıktan sonra Render’da **New > Blueprint** seçip repo’yu göstererek `render.yaml` dosyasını uygula. `healthCheckPath` `/healthz` olarak ayarlıdır ve kalıcı disk kullanılmaz.
 
-Render’ın verdiği `PORT` değişkeni servis tarafından otomatik kullanılır.
+Render’ın verdiği `PORT` değişkeni servis tarafından otomatik kullanılır. Blueprint, `BORDRO_API_KEY` değerini `sync: false` secret olarak ister; deploy’dan önce en az 32 karakterlik rastgele bir değer tanımlanmalıdır. Secret eksikse servis güvenli şekilde başlamaz.
 
-Uygulama içinde henüz kimlik doğrulama middleware'i yoktur. Servis doğrudan internete açık çalıştırılmamalı; üretimde TLS, çağıran servis kimliği, yetkilendirme ve rate limiting sağlayan bir gateway/özel ağ arkasına alınmalıdır. Güvenlik sınırı ve seçenekler [`SECURITY.md`](SECURITY.md) içinde açıklanmıştır.
+Yerleşik Bearer API anahtarı yalnız asgari servis kimliği sınırıdır. Tenant bazlı yetkilendirme, anahtar rotasyonu, rate limiting ve erişim logları üretimde yine gateway/özel ağ katmanında sağlanmalıdır. Güvenlik sınırı [`SECURITY.md`](SECURITY.md) içinde açıklanmıştır.
 
 ## Örnek istek
 
 ```bash
 curl -sS http://localhost:8080/v1/calculate \
+  -H "Authorization: Bearer $BORDRO_API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{
     "profile_id": "tr-private-4a",
@@ -382,6 +388,14 @@ Mutabakat eksikse, onaylanmamışsa veya toplamlar farklıysa endpoint `422 vali
 Servis deployment config’ini bellekte okur; caller-supplied config’i ise yalnız ilgili çağrı süresince kullanır. Config’i, çalışan verisini, batch içeriğini, istek gövdesini veya `prior_state` değerini kalıcı olarak yazmaz. Kümülatif gelir vergisi matrahını, asgari ücret istisnası matrahını ve sigorta/BES ortak yıllık limit tüketimini saklama, sonraki çağrıda `prior_state` olarak geri gönderme görevi çağıran sisteme aittir. `.08` ve sonraki paketlerde üç kümülatif alan da açıkça gönderilmelidir.
 
 Config sürümleri değiştirilemez release artefaktları gibi ele alınmalıdır. Servis yüklenen dosyanın tam byte içeriğinden SHA-256 üretir ve bunu `rule_set_sha256` olarak health, capabilities ve hesap sonucunda döndürür. Geçmiş bordroyu yeniden üretmek için çağıran sistem kullanılan config sürümünü, `rule_set_sha256` değerini, input’u ve sonucu kendi tarafında saklamalıdır.
+
+## Anonim gerçek bordro pilotu
+
+`pilot/run.sh`, git tarafından dışlanan yerel vaka dosyalarını geçici bir API üzerinde çalıştırır ve muhasebecinin beklenen kalemleriyle kuruş bazında karşılaştırır. Kişisel veri kullanılmadan vaka hazırlama, alan sözleşmesi ve kabul kriterleri [`pilot/README.md`](pilot/README.md) içindedir.
+
+```bash
+./pilot/run.sh pilot/example-case.json
+```
 
 ## Test
 

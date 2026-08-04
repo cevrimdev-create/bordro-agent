@@ -8,7 +8,7 @@ Kök dizinden çalıştır:
 ./demo/run.sh
 ```
 
-Script `.12` config’iyle servisi geçici bir portta başlatır, capabilities sözleşmesini okur, dört API çağrısı yapar ve sunumda kullanılabilecek kırılımları terminale basar. Kalıcı veri veya demo sonucu yazmaz.
+Script `.12` config’iyle servisi yerel kullanıma özel geçici API anahtarı ve portla başlatır; önce anonim capabilities çağrısının `401` aldığını doğrular, ardından dört kimlikli API çağrısı yapar ve sunumda kullanılabilecek kırılımları terminale basar. Kalıcı veri veya demo sonucu yazmaz.
 
 Beklenen ana sonuç:
 
@@ -31,7 +31,9 @@ BORDRO_DEMO_PORT=18081 ./demo/run.sh
 Çalışan bir API’ye config’i kalıcı yüklemeden doğrulatıp aynı config’le hesap yapmak için:
 
 ```bash
-BORDRO_BASE_URL=https://bordro-agent.onrender.com ./demo/run-custom-config.sh
+BORDRO_BASE_URL=https://bordro-agent.onrender.com \
+BORDRO_API_KEY='secret-manager-degeri-en-az-32-karakter' \
+./demo/run-custom-config.sh
 ```
 
 Varsayılan config `config/tr-2026.12.json`, hesap girdisi `demo/request-standard.json` olur. Farklı dosyalar ilk iki argümanla verilebilir:

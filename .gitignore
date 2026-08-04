@@ -1,3 +1,4 @@
 .DS_Store
 /bordro-api
 coverage.out
+/pilot/cases.local/*.json

@@ -18,16 +18,42 @@ func TestOpenAPIContractIsValidJSONAndListsRoutes(t *testing.T) {
 		Info    struct {
 			Version string `json:"version"`
 		} `json:"info"`
+		Security   []map[string][]string      `json:"security"`
 		Paths      map[string]json.RawMessage `json:"paths"`
 		Components struct {
-			Schemas map[string]json.RawMessage `json:"schemas"`
+			Schemas         map[string]json.RawMessage `json:"schemas"`
+			SecuritySchemes map[string]struct {
+				Type   string `json:"type"`
+				Scheme string `json:"scheme"`
+			} `json:"securitySchemes"`
 		} `json:"components"`
 	}
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatalf("decode OpenAPI contract: %v", err)
 	}
-	if document.OpenAPI != "3.1.0" || document.Info.Version != "0.14.0" {
+	if document.OpenAPI != "3.1.0" || document.Info.Version != "0.15.0" {
 		t.Fatalf("unexpected OpenAPI identity: version=%q api=%q", document.OpenAPI, document.Info.Version)
+	}
+	if len(document.Security) != 1 {
+		t.Fatalf("expected global bearer security, got %#v", document.Security)
+	}
+	if _, exists := document.Security[0]["bearerAuth"]; !exists {
+		t.Fatalf("global bearer security is missing: %#v", document.Security)
+	}
+	bearer, exists := document.Components.SecuritySchemes["bearerAuth"]
+	if !exists || bearer.Type != "http" || bearer.Scheme != "bearer" {
+		t.Fatalf("unexpected bearer security scheme: %#v", document.Components.SecuritySchemes)
+	}
+	var healthOperation struct {
+		Get struct {
+			Security []map[string][]string `json:"security"`
+		} `json:"get"`
+	}
+	if err := json.Unmarshal(document.Paths["/healthz"], &healthOperation); err != nil {
+		t.Fatalf("decode health operation: %v", err)
+	}
+	if healthOperation.Get.Security == nil || len(healthOperation.Get.Security) != 0 {
+		t.Fatalf("health endpoint must explicitly disable authentication: %#v", healthOperation.Get.Security)
 	}
 	for _, route := range []string{"/healthz", "/v1/capabilities", "/v1/configs/validate", "/v1/calculate", "/v1/calculate-with-config", "/v1/calculate-batch", "/v1/calculate-batch-with-config", "/v1/allocate-retroactive-sgk", "/v1/allocate-retroactive-sgk-with-config"} {
 		if _, exists := document.Paths[route]; !exists {

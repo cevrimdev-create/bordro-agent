@@ -22,7 +22,7 @@ Bordro Agent; çalışan verisini saklamadan, muhasebecinin seçtiği sürümlü
 ## Elle tutulur kanıt
 
 - 12 sürümlü 2026 kural paketi.
-- 245 otomatik test; 4 Ağustos 2026 kontrolünde 245’i de geçti.
+- 254 otomatik test; 4 Ağustos 2026 kontrolünde 254’ü de geçti.
 - 9 HTTP endpoint’i.
 - `.12` paketinde 11 kazanç, 3 çalışan sigorta indirimi, 2 işveren menfaati, 4 net kesinti, puantaj ve geriye dönük SGK politikaları, 4 SGK teşviki, 2 ücret vergisi teşviki ve 1 işveren desteği.
 - `./demo/run.sh` ile gerçek API üzerinden çalışan karşılaştırmalı demo.
@@ -38,7 +38,7 @@ Faz 3’ün planlanan çekirdek kapsamı tamamlandı. Sıradaki ana çalışma F
 ## Dürüst riskler
 
 - Mevzuat config’leri üretime alınmadan önce muhasebeci/hukuk onayı gerektirir.
-- Serviste yerleşik kimlik doğrulama yoktur; üretimde güvenilir gateway arkasında çalışmalıdır.
+- Serviste fail-closed ortak Bearer API anahtarı vardır; tenant yetkilendirmesi ve rate limiting için üretimde güvenilir gateway hâlâ gereklidir.
 - 4/b, 4/c, emekli/SGDP ve diğer özel profiller henüz ayrı kural paketleri olarak geliştirilmemiştir.
 - MUPHB, banka, muhasebe ve PDF çıktıları sonraki adapter fazındadır.
 

@@ -2,14 +2,18 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Bordro Agent API",
-    "version": "0.14.0",
-    "description": "Stateless, config-driven Türkiye payroll calculation API. The current service has no built-in authentication and must be placed behind a trusted gateway before public deployment."
+    "version": "0.15.0",
+    "description": "Stateless, config-driven Türkiye payroll calculation API. All endpoints except GET /healthz require the BORDRO_API_KEY value as an Authorization: Bearer token. Tenant authorization and rate limiting remain gateway responsibilities."
   },
+  "security": [
+    { "bearerAuth": [] }
+  ],
   "paths": {
     "/healthz": {
       "get": {
         "operationId": "getHealth",
         "summary": "Return service and loaded rule-set health",
+        "security": [],
         "responses": {
           "200": {
             "description": "Successful response",
@@ -370,6 +374,13 @@
     }
   },
   "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Shared service API key supplied through the BORDRO_API_KEY deployment secret. Minimum 32 characters."
+      }
+    },
     "schemas": {
       "CallerRuleConfig": {
         "type": "object",
