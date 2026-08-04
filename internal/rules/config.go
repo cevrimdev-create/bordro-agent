@@ -61,11 +61,15 @@ const (
 	EarningBaseTreatmentExcluded              = "excluded"
 	EarningBaseTreatmentPerUnitExemption      = "per_unit_exemption"
 	EarningBaseTreatmentDatedPerUnitExemption = "dated_per_unit_exemption"
+
+	InsuranceRegimeStandard4A = "standard_4a"
+	InsuranceRegimeSGDP4A     = "sgdp_4a"
 )
 
 type Config struct {
 	SchemaVersion            string                    `json:"schema_version"`
 	ProfileID                string                    `json:"profile_id"`
+	InsuranceRegime          string                    `json:"insurance_regime,omitempty"`
 	RuleSetVersion           string                    `json:"rule_set_version"`
 	ValidFrom                string                    `json:"valid_from"`
 	ValidTo                  string                    `json:"valid_to"`
@@ -230,16 +234,25 @@ type RoundingConfig struct {
 }
 
 type Parameters struct {
-	MonthlyGrossMinimumWage  money.Money `json:"monthly_gross_minimum_wage"`
-	DailySGKBaseMinimum      money.Money `json:"daily_sgk_base_minimum"`
-	DailySGKBaseMaximum      money.Money `json:"daily_sgk_base_maximum"`
-	EmployeeSGKRate          money.Rate  `json:"employee_sgk_rate"`
-	EmployeeUnemploymentRate money.Rate  `json:"employee_unemployment_rate"`
-	EmployerLongTermRate     money.Rate  `json:"employer_long_term_rate"`
-	EmployerHealthRate       money.Rate  `json:"employer_health_rate"`
-	EmployerShortTermRate    money.Rate  `json:"employer_short_term_rate"`
-	EmployerUnemploymentRate money.Rate  `json:"employer_unemployment_rate"`
-	StampTaxRate             money.Rate  `json:"stamp_tax_rate"`
+	MonthlyGrossMinimumWage                      money.Money `json:"monthly_gross_minimum_wage"`
+	DailySGKBaseMinimum                          money.Money `json:"daily_sgk_base_minimum"`
+	DailySGKBaseMaximum                          money.Money `json:"daily_sgk_base_maximum"`
+	EmployeeSGKRate                              money.Rate  `json:"employee_sgk_rate"`
+	EmployeeUnemploymentRate                     money.Rate  `json:"employee_unemployment_rate"`
+	MinimumWageExemptionEmployeeSGKRate          *money.Rate `json:"minimum_wage_exemption_employee_sgk_rate,omitempty"`
+	MinimumWageExemptionEmployeeUnemploymentRate *money.Rate `json:"minimum_wage_exemption_employee_unemployment_rate,omitempty"`
+	EmployerLongTermRate                         money.Rate  `json:"employer_long_term_rate"`
+	EmployerHealthRate                           money.Rate  `json:"employer_health_rate"`
+	EmployerShortTermRate                        money.Rate  `json:"employer_short_term_rate"`
+	EmployerUnemploymentRate                     money.Rate  `json:"employer_unemployment_rate"`
+	StampTaxRate                                 money.Rate  `json:"stamp_tax_rate"`
+}
+
+func (p Parameters) EffectiveMinimumWageExemptionEmployeeRates() (money.Rate, money.Rate) {
+	if p.MinimumWageExemptionEmployeeSGKRate == nil || p.MinimumWageExemptionEmployeeUnemploymentRate == nil {
+		return p.EmployeeSGKRate, p.EmployeeUnemploymentRate
+	}
+	return *p.MinimumWageExemptionEmployeeSGKRate, *p.MinimumWageExemptionEmployeeUnemploymentRate
 }
 
 type RuleRefs struct {
@@ -468,6 +481,17 @@ type Source struct {
 	RetrievedAt string `json:"retrieved_at"`
 }
 
+func (c Config) EffectiveInsuranceRegime() string {
+	if c.InsuranceRegime == "" {
+		return InsuranceRegimeStandard4A
+	}
+	return c.InsuranceRegime
+}
+
+func (c Config) UsesStructuredEarnings() bool {
+	return c.SchemaVersion == "2" || c.SchemaVersion == "3"
+}
+
 func LoadFile(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -505,11 +529,29 @@ func LoadJSON(data []byte) (Config, error) {
 
 func (c Config) Validate() error {
 	var problems []string
-	if c.SchemaVersion != "1" && c.SchemaVersion != "2" {
-		problems = append(problems, "schema_version must be \"1\" or \"2\"")
+	if c.SchemaVersion != "1" && c.SchemaVersion != "2" && c.SchemaVersion != "3" {
+		problems = append(problems, "schema_version must be \"1\", \"2\" or \"3\"")
 	}
 	if c.ProfileID == "" {
 		problems = append(problems, "profile_id is required")
+	}
+	if c.SchemaVersion == "3" && c.InsuranceRegime == "" {
+		problems = append(problems, "insurance_regime is required for schema_version 3")
+	}
+	if c.SchemaVersion != "3" && c.InsuranceRegime != "" {
+		problems = append(problems, "insurance_regime requires schema_version 3")
+	}
+	switch c.EffectiveInsuranceRegime() {
+	case InsuranceRegimeStandard4A:
+		if c.ProfileID != "" && c.ProfileID != "tr-private-4a" {
+			problems = append(problems, "standard_4a insurance_regime requires profile_id tr-private-4a")
+		}
+	case InsuranceRegimeSGDP4A:
+		if c.ProfileID != "tr-private-4a-sgdp" {
+			problems = append(problems, "sgdp_4a insurance_regime requires profile_id tr-private-4a-sgdp")
+		}
+	default:
+		problems = append(problems, "insurance_regime must be standard_4a or sgdp_4a")
 	}
 	if c.RuleSetVersion == "" {
 		problems = append(problems, "rule_set_version is required")
@@ -563,6 +605,28 @@ func (c Config) Validate() error {
 			problems = append(problems, fmt.Sprintf("parameters.%s must be between 0 and 1", name))
 		}
 	}
+	if (c.Parameters.MinimumWageExemptionEmployeeSGKRate == nil) != (c.Parameters.MinimumWageExemptionEmployeeUnemploymentRate == nil) {
+		problems = append(problems, "minimum-wage exemption employee rates must be defined together")
+	}
+	for name, rate := range map[string]*money.Rate{
+		"minimum_wage_exemption_employee_sgk_rate":          c.Parameters.MinimumWageExemptionEmployeeSGKRate,
+		"minimum_wage_exemption_employee_unemployment_rate": c.Parameters.MinimumWageExemptionEmployeeUnemploymentRate,
+	} {
+		if rate != nil && (*rate < 0 || *rate > 1_000_000) {
+			problems = append(problems, fmt.Sprintf("parameters.%s must be between 0 and 1", name))
+		}
+	}
+	if c.EffectiveInsuranceRegime() == InsuranceRegimeSGDP4A {
+		if c.Parameters.EmployeeUnemploymentRate != 0 || c.Parameters.EmployerHealthRate != 0 || c.Parameters.EmployerUnemploymentRate != 0 {
+			problems = append(problems, "sgdp_4a insurance_regime must not define employee unemployment, employer health or employer unemployment rates")
+		}
+		if len(c.Incentives) != 0 || len(c.WageTaxIncentives) != 0 || len(c.EmployerSupports) != 0 {
+			problems = append(problems, "sgdp_4a insurance_regime does not support incentive or employer-support catalogs until separately approved rules are published")
+		}
+		if c.Parameters.MinimumWageExemptionEmployeeSGKRate == nil || c.Parameters.MinimumWageExemptionEmployeeUnemploymentRate == nil {
+			problems = append(problems, "sgdp_4a insurance_regime requires explicit minimum-wage exemption employee rates")
+		}
+	}
 
 	sourceIDs := make(map[string]struct{}, len(c.Sources))
 	for _, source := range c.Sources {
@@ -593,7 +657,7 @@ func (c Config) Validate() error {
 		if earning.Description == "" {
 			problems = append(problems, prefix+".description is required")
 		}
-		if c.SchemaVersion == "2" {
+		if c.UsesStructuredEarnings() {
 			if earning.SGKBase || earning.IncomeTaxBase || earning.StampTaxBase {
 				problems = append(problems, prefix+" uses schema_version 1 base flags")
 			}
@@ -640,7 +704,7 @@ func (c Config) Validate() error {
 				problems = append(problems, prefix+".additional_source_ids references unknown source_id "+sourceID)
 			}
 		}
-		if c.SchemaVersion == "2" && earning.Code == "base_salary" {
+		if c.UsesStructuredEarnings() && earning.Code == "base_salary" {
 			if !earning.IsCashPayable() || !earning.EmployerCost || earning.EffectiveQuantityUnit() != EarningQuantityUnitPayment {
 				problems = append(problems, "base_salary must be a cash-payable employer cost with payment quantity")
 			}

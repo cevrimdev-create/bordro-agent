@@ -39,6 +39,13 @@ type ValidationError struct {
 	Issues []Issue `json:"issues"`
 }
 
+func insuranceRegimeExplanation(regime string) string {
+	if regime == rules.InsuranceRegimeSGDP4A {
+		return "Özel sektör 4/a sosyal güvenlik destek primi (SGDP) aylık brüt ücret hesabı uygulandı."
+	}
+	return "Standart özel sektör 4/a aylık brüt ücret hesabı uygulandı."
+}
+
 func (e *ValidationError) Error() string {
 	if len(e.Issues) == 0 {
 		return "input validation failed"
@@ -99,7 +106,7 @@ func (e *Engine) calculateCore(ctx context.Context, in domain.CalculationInput, 
 		Period:         in.Period,
 		EmployeeID:     in.Employee.OpaqueID,
 		Explanations: []string{
-			"Standart özel sektör 4/a aylık brüt ücret hesabı uygulandı.",
+			insuranceRegimeExplanation(e.config.EffectiveInsuranceRegime()),
 			"Kümülatif gelir vergisi ve asgari ücret istisnası matrahları prior_state üzerinden alındı ve next_state olarak döndürüldü.",
 		},
 		Earnings:              []domain.EarningLineItem{},
@@ -109,13 +116,13 @@ func (e *Engine) calculateCore(ctx context.Context, in domain.CalculationInput, 
 		EmployerTaxIncentives: []domain.WageTaxIncentiveLineItem{},
 		EmployerSupports:      []domain.EmployerSupportLineItem{},
 	}
-	if len(appliedIncentives) == 0 {
+	if e.config.EffectiveInsuranceRegime() == rules.InsuranceRegimeStandard4A && len(appliedIncentives) == 0 {
 		result.Warnings = append(result.Warnings, domain.Warning{
 			Code:    "employer_incentives_not_applied",
 			Message: "İstek içinde uygunluğu doğrulanmış bir SGK işveren indirimi gönderilmedi.",
 		})
 	}
-	if len(appliedEmployerSupports) == 0 {
+	if e.config.EffectiveInsuranceRegime() == rules.InsuranceRegimeStandard4A && len(appliedEmployerSupports) == 0 {
 		result.Warnings = append(result.Warnings, domain.Warning{
 			Code:    "minimum_wage_support_not_applied",
 			Message: "Uygunluğu ve tahsis edilen prim günü doğrulanmış bir asgari ücret desteği claim'i gönderilmedi.",
@@ -301,11 +308,12 @@ func (e *Engine) calculateCore(ctx context.Context, in domain.CalculationInput, 
 		return domain.CalculationResult{}, err
 	}
 	minimumWageGross := divideHalfUp(minimumWageForDays, 30)
-	minimumWageSGK, err := checkedRate(params.EmployeeSGKRate, minimumWageGross, "employee.days")
+	minimumWageExemptionSGKRate, minimumWageExemptionUnemploymentRate := params.EffectiveMinimumWageExemptionEmployeeRates()
+	minimumWageSGK, err := checkedRate(minimumWageExemptionSGKRate, minimumWageGross, "employee.days")
 	if err != nil {
 		return domain.CalculationResult{}, err
 	}
-	minimumWageUnemployment, err := checkedRate(params.EmployeeUnemploymentRate, minimumWageGross, "employee.days")
+	minimumWageUnemployment, err := checkedRate(minimumWageExemptionUnemploymentRate, minimumWageGross, "employee.days")
 	if err != nil {
 		return domain.CalculationResult{}, err
 	}
@@ -599,22 +607,38 @@ func (e *Engine) calculateCore(ctx context.Context, in domain.CalculationInput, 
 		StampTaxBase:                  stampTaxBase,
 		StampTax:                      stampTax,
 	}
-	result.EmployeeDeductions = []domain.LineItem{
-		line("employee_sgk", "Çalışan SGK primi", employeeSGK, e.config.RuleRefs.EmployeeSGK),
-		line("employee_unemployment", "Çalışan işsizlik sigortası primi", employeeUnemployment, e.config.RuleRefs.EmployeeUnemployment),
-		line("income_tax", "Gelir vergisi kesintisi", incomeTax, e.config.RuleRefs.IncomeTax),
-		line("stamp_tax", "Damga vergisi kesintisi", stampTax, e.config.RuleRefs.StampTax),
+	if e.config.EffectiveInsuranceRegime() == rules.InsuranceRegimeSGDP4A {
+		result.EmployeeDeductions = []domain.LineItem{
+			line("employee_sgdp", "Çalışan sosyal güvenlik destek primi", employeeSGK, e.config.RuleRefs.EmployeeSGK),
+			line("income_tax", "Gelir vergisi kesintisi", incomeTax, e.config.RuleRefs.IncomeTax),
+			line("stamp_tax", "Damga vergisi kesintisi", stampTax, e.config.RuleRefs.StampTax),
+		}
+	} else {
+		result.EmployeeDeductions = []domain.LineItem{
+			line("employee_sgk", "Çalışan SGK primi", employeeSGK, e.config.RuleRefs.EmployeeSGK),
+			line("employee_unemployment", "Çalışan işsizlik sigortası primi", employeeUnemployment, e.config.RuleRefs.EmployeeUnemployment),
+			line("income_tax", "Gelir vergisi kesintisi", incomeTax, e.config.RuleRefs.IncomeTax),
+			line("stamp_tax", "Damga vergisi kesintisi", stampTax, e.config.RuleRefs.StampTax),
+		}
 	}
 	result.Taxes = []domain.LineItem{
 		line("income_tax", "Terkin sonrası vergi dairesine ödenecek gelir vergisi", incomeTaxPayable, e.config.RuleRefs.IncomeTax),
 		line("stamp_tax", "Damga vergisi", stampTax, e.config.RuleRefs.StampTax),
 	}
-	result.EmployerCosts = []domain.LineItem{
-		line("employer_long_term", "İşveren uzun vadeli sigorta kolları", employerLongTerm, e.config.RuleRefs.EmployerLongTerm),
-		line("employer_health", "İşveren genel sağlık sigortası", employerHealth, e.config.RuleRefs.EmployerHealth),
-		line("employer_short_term", "İşveren kısa vadeli sigorta kolları", employerShortTerm, e.config.RuleRefs.EmployerShortTerm),
-		line("employer_unemployment", "İşveren işsizlik sigortası", employerUnemployment, e.config.RuleRefs.EmployerUnemployment),
-		line("total_employer_cost", "İşveren toplam maliyeti", employerTotal, e.config.RuleRefs.EmployerTotalCost),
+	if e.config.EffectiveInsuranceRegime() == rules.InsuranceRegimeSGDP4A {
+		result.EmployerCosts = []domain.LineItem{
+			line("employer_sgdp", "İşveren sosyal güvenlik destek primi", employerLongTerm, e.config.RuleRefs.EmployerLongTerm),
+			line("employer_short_term", "İşveren kısa vadeli sigorta kolları", employerShortTerm, e.config.RuleRefs.EmployerShortTerm),
+			line("total_employer_cost", "İşveren toplam maliyeti", employerTotal, e.config.RuleRefs.EmployerTotalCost),
+		}
+	} else {
+		result.EmployerCosts = []domain.LineItem{
+			line("employer_long_term", "İşveren uzun vadeli sigorta kolları", employerLongTerm, e.config.RuleRefs.EmployerLongTerm),
+			line("employer_health", "İşveren genel sağlık sigortası", employerHealth, e.config.RuleRefs.EmployerHealth),
+			line("employer_short_term", "İşveren kısa vadeli sigorta kolları", employerShortTerm, e.config.RuleRefs.EmployerShortTerm),
+			line("employer_unemployment", "İşveren işsizlik sigortası", employerUnemployment, e.config.RuleRefs.EmployerUnemployment),
+			line("total_employer_cost", "İşveren toplam maliyeti", employerTotal, e.config.RuleRefs.EmployerTotalCost),
+		}
 	}
 	for _, incentive := range appliedIncentives {
 		result.EmployerIncentives = append(result.EmployerIncentives, line(
@@ -1290,17 +1314,27 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 	if in.Employee.OpaqueID == "" {
 		add("missing_required_fact", "employee.opaque_id", "opaque_id zorunludur")
 	}
-	if in.Employee.InsuranceProfile != "4a" {
-		add("unsupported_profile", "employee.insurance_profile", "ilk sürüm yalnızca 4a destekler")
+	switch e.config.EffectiveInsuranceRegime() {
+	case rules.InsuranceRegimeSGDP4A:
+		if in.Employee.InsuranceProfile != "4a-sgdp" {
+			add("unsupported_profile", "employee.insurance_profile", "SGDP profili employee.insurance_profile=4a-sgdp gerektirir")
+		}
+		if !in.Employee.RetiredOrSGDP {
+			add("profile_fact_mismatch", "employee.retired_or_sgdp", "SGDP profili retired_or_sgdp=true gerektirir")
+		}
+	default:
+		if in.Employee.InsuranceProfile != "4a" {
+			add("unsupported_profile", "employee.insurance_profile", "standart 4/a profili employee.insurance_profile=4a gerektirir")
+		}
+		if in.Employee.RetiredOrSGDP {
+			add("profile_fact_mismatch", "employee.retired_or_sgdp", "standart 4/a profili retired_or_sgdp=false gerektirir")
+		}
 	}
 	if in.Employee.Days < 1 || in.Employee.Days > 30 {
 		add("invalid_range", "employee.days", "days 1 ile 30 arasında olmalıdır")
 	}
 	if in.Employee.Hours < 0 {
 		add("invalid_range", "employee.hours", "hours negatif olamaz")
-	}
-	if in.Employee.RetiredOrSGDP {
-		add("unsupported_profile", "employee.retired_or_sgdp", "emekli/SGDP profili ilk sürümde desteklenmiyor")
 	}
 	var employmentStart, employmentEnd time.Time
 	var hasEmploymentStart, hasEmploymentEnd bool

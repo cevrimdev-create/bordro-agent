@@ -12,6 +12,7 @@ Bu servis çalışan verisini kalıcı olarak saklamayan bir hesap motorudur; an
 - JSON gövdesi 1 MiB ile sınırlıdır ve bilinmeyen alanlar reddedilir. Batch endpoint ayrıca istek başına 500 çalışan sınırı uygular.
 - HTTP sunucusunda header, okuma, yazma ve idle timeout'ları vardır.
 - Config dosyası ve hesap sonucu `rule_set_sha256` ile ilişkilendirilir; bu bütünlük kimliğidir, kriptografik yayın imzası değildir.
+- Release manifesti exact config SHA’sını, ayrı muhasebe/hukuk onay durumlarını ve doğrulanmış rollback artefaktını taşır. `released` durumu iki onay olmadan teknik olarak reddedilir.
 - Caller-supplied config endpoint’leri config’i yalnız istek süresince kullanır, 512 KiB config/1 MiB toplam gövde sınırı uygular ve sonucu `caller_supplied_unverified` olarak işaretler. Teknik validation hukuki onay değildir.
 
 ## Üretim zorunlulukları

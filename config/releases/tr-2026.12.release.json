@@ -1,0 +1,26 @@
+{
+  "schema_version": "1",
+  "status": "candidate",
+  "created_at": "2026-08-04",
+  "artifact": {
+    "path": "../tr-2026.12.json",
+    "profile_id": "tr-private-4a",
+    "rule_set_version": "tr-2026.12",
+    "rule_set_sha256": "222a4fcf9b45085b11475bf7ae900b1c809c8410dc560d1130a7960dc9b841cb"
+  },
+  "approvals": {
+    "accounting": {
+      "status": "pending"
+    },
+    "legal": {
+      "status": "pending"
+    }
+  },
+  "rollback": {
+    "path": "../tr-2026.11.json",
+    "profile_id": "tr-private-4a",
+    "rule_set_version": "tr-2026.11",
+    "rule_set_sha256": "1f6e5150372dcc6004583488164762449895d3ecbbe84d82ecc01e8fc3394c9f"
+  },
+  "notes": "Faz 3 teknik kapsamı; muhasebe ve hukuk onayı bekleniyor."
+}

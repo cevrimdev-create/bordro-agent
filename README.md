@@ -10,7 +10,7 @@ Stateless, config-driven Türkiye bordro hesaplama servisi.
 - Çağıran sistem dönem verisini ve gerekiyorsa önceki kümülatif durumu gönderir. Motor hesap sonucunu, matrah ve kesinti kırılımlarını, açıklamaları, uyarıları, kural izini ve bir sonraki dönem durumunu döndürür.
 - Teşvik uygunluğu veya bordro dışı hukuki gerçekler motor tarafından tahmin edilmez; yalnızca dış süreçte doğrulanmış girdiler hesaplanır.
 
-İlk sürüm yalnızca özel sektör `4/a` çalışanı için aylık brüt ücret hesabını destekler:
+Ana `tr-private-4a` profili özel sektör `4/a` çalışanı için aylık brüt ücret hesabını destekler:
 
 - çalışan SGK ve işsizlik sigortası primleri;
 - işveren yasal prim maliyetleri;
@@ -30,7 +30,9 @@ Stateless, config-driven Türkiye bordro hesaplama servisi.
 - temel ücret, brüt prim/ikramiye, brüt fazla çalışma, nakit/işyerinde/kartla yemek ve nakit/ayni ulaşım kodları;
 - açıklamalı sonuç, uyarılar ve kural izi.
 
-06111 ve 5746/15746 dışındaki istihdam teşvikleri, emekli/SGDP, çoklu işveren, PDF ve MUPHB çıktısı bu sürümde uygulanmaz. Desteklenen işveren indirim/destekleri ve muhasebeci config kullanım kuralları [`config/README.md`](config/README.md) içindedir.
+`tr-private-4a-sgdp` için ayrıca teknik bir 2026 aday profili vardır. Bu dar profil yalnız `base_salary`, `%7,5` çalışan SGDP, `%22,5` işveren SGDP, `%2,25` kısa vadeli sigorta kolu, gelir/damga vergisi ve asgari ücret istisnalarını hesaplar. SGDP teşvikleri, işveren destekleri, geniş kazanç kataloğu, yan haklar, puantaj ve geriye dönük tahsis; ayrı kaynak ve onay tamamlanana kadar kapalıdır. Gerçek vaka pilotu ile muhasebe/hukuk onayı tamamlanmadığı için [`config/releases/tr-2026-sgdp.01.release.json`](config/releases/tr-2026-sgdp.01.release.json) `candidate` durumundadır ve üretim onayı değildir.
+
+06111 ve 5746/15746 dışındaki standart profil istihdam teşvikleri, çoklu işveren, PDF ve MUPHB çıktısı uygulanmaz. Desteklenen işveren indirim/destekleri ve muhasebeci config kullanım kuralları [`config/README.md`](config/README.md) içindedir.
 
 ## Çalıştırma
 
@@ -54,6 +56,8 @@ Servis sabit deployment config’i için `POST /v1/calculate`, `POST /v1/calcula
 Makine-okunabilir HTTP sözleşmesi [`api/openapi.json`](api/openapi.json) içindedir. OpenAPI dosyası tek çalışan, işyeri-dönem batch ve geriye dönük SGK tahsis endpoint’lerini; capabilities/health yanıtlarını, strict request alanlarını ve hata modellerini tanımlar.
 
 ## Aktif kural paketini keşfetme
+
+Capabilities yanıtı aktif profilin `insurance_regime` değerini de açıkça taşır (`standard_4a` veya `sgdp_4a`).
 
 ```bash
 curl -sS http://localhost:8080/v1/capabilities \
@@ -388,6 +392,8 @@ Mutabakat eksikse, onaylanmamışsa veya toplamlar farklıysa endpoint `422 vali
 Servis deployment config’ini bellekte okur; caller-supplied config’i ise yalnız ilgili çağrı süresince kullanır. Config’i, çalışan verisini, batch içeriğini, istek gövdesini veya `prior_state` değerini kalıcı olarak yazmaz. Kümülatif gelir vergisi matrahını, asgari ücret istisnası matrahını ve sigorta/BES ortak yıllık limit tüketimini saklama, sonraki çağrıda `prior_state` olarak geri gönderme görevi çağıran sisteme aittir. `.08` ve sonraki paketlerde üç kümülatif alan da açıkça gönderilmelidir.
 
 Config sürümleri değiştirilemez release artefaktları gibi ele alınmalıdır. Servis yüklenen dosyanın tam byte içeriğinden SHA-256 üretir ve bunu `rule_set_sha256` olarak health, capabilities ve hesap sonucunda döndürür. Geçmiş bordroyu yeniden üretmek için çağıran sistem kullanılan config sürümünü, `rule_set_sha256` değerini, input’u ve sonucu kendi tarafında saklamalıdır.
+
+`config/releases/` manifestleri config exact SHA’sını, `candidate`/`released` durumunu, ayrı muhasebe-hukuk onaylarını ve rollback artefaktını taşır. Mevcut `.12` manifesti onaylar tamamlanmadığı için dürüstçe `candidate` durumundadır. Teknik doğrulama ve üretim kapısı komutları [`config/releases/README.md`](config/releases/README.md) içindedir.
 
 ## Anonim gerçek bordro pilotu
 

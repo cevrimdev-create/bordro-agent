@@ -54,3 +54,10 @@ jobs:
           for config in config/tr-*.json; do
             go run ./cmd/bordro-api -config "$config" -validate-config
           done
+
+      - name: Verify release manifests
+        shell: bash
+        run: |
+          for manifest in config/releases/*.release.json; do
+            go run ./cmd/bordro-api -verify-release-manifest "$manifest"
+          done

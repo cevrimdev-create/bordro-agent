@@ -1,0 +1,160 @@
+{
+  "schema_version": "3",
+  "profile_id": "tr-private-4a-sgdp",
+  "insurance_regime": "sgdp_4a",
+  "rule_set_version": "tr-2026-sgdp.01",
+  "valid_from": "2026-01-01",
+  "valid_to": "2026-12-31",
+  "currency": "TRY",
+  "rounding": {
+    "money": "0.01",
+    "mode": "half_up"
+  },
+  "parameters": {
+    "monthly_gross_minimum_wage": "33030.00",
+    "daily_sgk_base_minimum": "1101.00",
+    "daily_sgk_base_maximum": "9909.00",
+    "employee_sgk_rate": "0.075",
+    "employee_unemployment_rate": "0.00",
+    "minimum_wage_exemption_employee_sgk_rate": "0.14",
+    "minimum_wage_exemption_employee_unemployment_rate": "0.01",
+    "employer_long_term_rate": "0.225",
+    "employer_health_rate": "0.00",
+    "employer_short_term_rate": "0.0225",
+    "employer_unemployment_rate": "0.00",
+    "stamp_tax_rate": "0.00759"
+  },
+  "rule_refs": {
+    "employee_sgk": {
+      "id": "tr-2026.sgdp.employee",
+      "source_id": "sgk-rates-2026"
+    },
+    "employee_unemployment": {
+      "id": "tr-2026.sgdp.employee_unemployment.not_applicable",
+      "source_id": "sgk-rates-2026"
+    },
+    "employer_long_term": {
+      "id": "tr-2026.sgdp.employer",
+      "source_id": "sgk-rates-2026"
+    },
+    "employer_health": {
+      "id": "tr-2026.sgdp.employer_health.not_applicable",
+      "source_id": "sgk-rates-2026"
+    },
+    "employer_short_term": {
+      "id": "tr-2026.sgdp.employer.short_term",
+      "source_id": "sgk-rates-2026"
+    },
+    "employer_unemployment": {
+      "id": "tr-2026.sgdp.employer_unemployment.not_applicable",
+      "source_id": "sgk-rates-2026"
+    },
+    "employer_total_cost": {
+      "id": "tr-2026.sgdp.employer.total_cost",
+      "source_id": "sgk-rates-2026"
+    },
+    "income_tax": {
+      "id": "tr-2026.sgdp.income_tax",
+      "source_id": "gib-income-tax-2026"
+    },
+    "minimum_wage_income_tax_exemption": {
+      "id": "tr-2026.minimum_wage.income_tax_exemption",
+      "source_id": "gib-wage-guide-2026"
+    },
+    "stamp_tax": {
+      "id": "tr-2026.sgdp.stamp_tax",
+      "source_id": "gib-stamp-tax-2026"
+    },
+    "minimum_wage_stamp_tax_exemption": {
+      "id": "tr-2026.minimum_wage.stamp_tax_exemption",
+      "source_id": "gib-minimum-wage-2026"
+    }
+  },
+  "earning_types": [
+    {
+      "code": "base_salary",
+      "description": "Aylık brüt ücret",
+      "quantity_unit": "payment",
+      "cash_payable": true,
+      "base_treatments": {
+        "sgk": { "kind": "included" },
+        "income_tax": { "kind": "included" },
+        "stamp_tax": { "kind": "included" }
+      },
+      "employer_cost": true,
+      "rule_id": "tr-2026.sgdp.earning.base_salary",
+      "source_id": "sgk-pek-2026",
+      "additional_source_ids": ["gib-wage-income-2026", "gib-stamp-tax-2026"]
+    }
+  ],
+  "incentives": [],
+  "income_tax_brackets": [
+    {
+      "up_to": "190000.00",
+      "rate": "0.15",
+      "rule_id": "tr-2026.income_tax.wage_bracket.1",
+      "source_id": "gib-income-tax-2026"
+    },
+    {
+      "up_to": "400000.00",
+      "rate": "0.20",
+      "rule_id": "tr-2026.income_tax.wage_bracket.2",
+      "source_id": "gib-income-tax-2026"
+    },
+    {
+      "up_to": "1500000.00",
+      "rate": "0.27",
+      "rule_id": "tr-2026.income_tax.wage_bracket.3",
+      "source_id": "gib-income-tax-2026"
+    },
+    {
+      "up_to": "5300000.00",
+      "rate": "0.35",
+      "rule_id": "tr-2026.income_tax.wage_bracket.4",
+      "source_id": "gib-income-tax-2026"
+    },
+    {
+      "up_to": null,
+      "rate": "0.40",
+      "rule_id": "tr-2026.income_tax.wage_bracket.5",
+      "source_id": "gib-income-tax-2026"
+    }
+  ],
+  "sources": [
+    {
+      "id": "sgk-rates-2026",
+      "url": "https://www.sgk.gov.tr/Content/Post/c7812ea8-5087-413f-aeb5-d3c1d153e11a/Isveren-Prim-Oranlari-2026-01-13-04-52-38",
+      "retrieved_at": "2026-08-04"
+    },
+    {
+      "id": "sgk-pek-2026",
+      "url": "https://www.sgk.gov.tr/Content/Post/2e0c9e1a-2cfe-4456-af10-49d3de0c58ba/Prime-Esas-Kazanc-Miktarlari-2026-01-14-10-35-39",
+      "retrieved_at": "2026-08-04"
+    },
+    {
+      "id": "gib-wage-income-2026",
+      "url": "https://www.gib.gov.tr/vergi-konulari/1_bireysel/11_ucret_geliri/11",
+      "retrieved_at": "2026-08-04"
+    },
+    {
+      "id": "gib-wage-guide-2026",
+      "url": "https://cdn.gib.gov.tr/api/gibportal-file/file/getFile?objectKey=DUYURU%2FUNIVERSAL%2F2026%2F2026_Ucret_Geliri.pdf",
+      "retrieved_at": "2026-08-04"
+    },
+    {
+      "id": "gib-minimum-wage-2026",
+      "url": "https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Fyardim-kaynaklar%2Fyararli-bilgiler%2FAsgariUcrettenYapilanKesintiler.pdf",
+      "retrieved_at": "2026-08-04"
+    },
+    {
+      "id": "gib-income-tax-2026",
+      "url": "https://cdn.gib.gov.tr/api/gibportal-file/file/getFileResources?objectKey=arsiv%2Fyardim-kaynaklar%2Fyararli-bilgiler%2Fgelir-vergisi-tarifeleri%2Fgelir-vergisi-tarifesi-2026.pdf",
+      "retrieved_at": "2026-08-04"
+    },
+    {
+      "id": "gib-stamp-tax-2026",
+      "url": "https://cdn.gib.gov.tr/api/gibportal-file/file/getFile?objectKey=MEVZUAT_TEBLIGLER%2FUNIVERSAL%2F2025%2F488_Tablo1_01102025.pdf",
+      "retrieved_at": "2026-08-04"
+    }
+  ]
+}

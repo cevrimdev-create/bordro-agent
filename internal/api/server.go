@@ -24,6 +24,7 @@ const maxRequestBodyBytes int64 = 1 << 20
 
 type capabilitiesResponse struct {
 	ProfileID                string                              `json:"profile_id"`
+	InsuranceRegime          string                              `json:"insurance_regime"`
 	RuleSetVersion           string                              `json:"rule_set_version"`
 	RuleSetSHA256            string                              `json:"rule_set_sha256"`
 	ValidFrom                string                              `json:"valid_from"`
@@ -472,6 +473,7 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, capabilitiesResponse{
 		ProfileID:                s.config.ProfileID,
+		InsuranceRegime:          s.config.EffectiveInsuranceRegime(),
 		RuleSetVersion:           s.config.RuleSetVersion,
 		RuleSetSHA256:            s.config.ArtifactSHA256,
 		ValidFrom:                s.config.ValidFrom,

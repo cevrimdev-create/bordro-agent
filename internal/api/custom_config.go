@@ -21,6 +21,7 @@ const (
 type callerConfigMetadata struct {
 	SchemaVersion         string `json:"schema_version"`
 	ProfileID             string `json:"profile_id"`
+	InsuranceRegime       string `json:"insurance_regime"`
 	RuleSetVersion        string `json:"rule_set_version"`
 	RuleSetSHA256         string `json:"rule_set_sha256"`
 	ValidFrom             string `json:"valid_from"`
@@ -209,6 +210,7 @@ func callerConfigMetadataFor(config rules.Config) callerConfigMetadata {
 	return callerConfigMetadata{
 		SchemaVersion:         config.SchemaVersion,
 		ProfileID:             config.ProfileID,
+		InsuranceRegime:       config.EffectiveInsuranceRegime(),
 		RuleSetVersion:        config.RuleSetVersion,
 		RuleSetSHA256:         config.ArtifactSHA256,
 		ValidFrom:             config.ValidFrom,

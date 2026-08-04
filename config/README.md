@@ -8,6 +8,8 @@ Servis config yüklenirken dosyanın tam byte içeriğinden SHA-256 üretir. Bu 
 
 ## Alanların sorumluluğu
 
+Şema 3 paketlerinde `insurance_regime`, `standard_4a` veya `sgdp_4a` olarak açıkça yazılır; profil doğrulamasını ve prim çıktı kalemlerini belirler.
+
 | Alan | İçerik | Hazırlayan |
 |---|---|---|
 | `parameters` | Asgari ücret, SGK alt/üst sınırı, çalışan/işveren oranları, damga vergisi | Muhasebeci + resmi kaynak kontrolü |
@@ -28,6 +30,10 @@ Servis config yüklenirken dosyanın tam byte içeriğinden SHA-256 üretir. Bu 
 | `sources` | Kuralın dayandığı resmi kaynak URL’si ve alınma tarihi | Muhasebeci/uyum |
 
 ## Aktif 2026 paketi
+
+`tr-2026-sgdp.01.json`, şema 3 ile `insurance_regime=sgdp_4a` kullanan ayrı ve dar kapsamlı aday pakettir. Çalışan girdisinde `insurance_profile=4a-sgdp` ve `retired_or_sgdp=true` birlikte zorunludur. SGK’nın 4/a SGDP tablosuna göre çalışan payı `%7,5`, işveren SGDP payı `%22,5` ve işveren kısa vadeli sigorta kolu `%2,25` olarak ayrı satırlarda gösterilir; işsizlik primi üretilmez. İlk aday yalnız `base_salary` kabul eder ve teşvik/destek katalogları boştur. Dayanaklar [SGK işveren prim oranları](https://www.sgk.gov.tr/Content/Post/c7812ea8-5087-413f-aeb5-d3c1d153e11a/Isveren-Prim-Oranlari-2026-01-13-04-52-38) ile [SGK 2026 prime esas kazanç açıklamasıdır](https://www.sgk.gov.tr/Content/Post/2e0c9e1a-2cfe-4456-af10-49d3de0c58ba/Prime-Esas-Kazanc-Miktarlari-2026-01-14-10-35-39).
+
+SGDP çalışan payı gerçek ücret gelir vergisi matrahından `%7,5` olarak düşülür. Ancak GİB’in 2026 ücret rehberi bu farklı oranın asgari ücret gelir vergisi istisnası tutarını değiştirmeyeceğini açıklar; bu nedenle paket istisna referansını `%14` SGK + `%1` işsizlik oranlarıyla ayrıca config’ler. Bu iki oran [`GİB 2026 Ücret Geliri Rehberi`](https://cdn.gib.gov.tr/api/gibportal-file/file/getFile?objectKey=DUYURU%2FUNIVERSAL%2F2026%2F2026_Ucret_Geliri.pdf) kaynaklıdır ve motor içine gömülmez.
 
 `tr-2026.01.json` değiştirilmeyen ilk pakettir ve iki MYÖ indirimini içerir. `.02` 06111’i, `.03` 2026 asgari ücret desteğini, `.04` günlük/saatlik kazanç ve matrah istisnası modelini, `.05` kazanç fact sözleşmesi ile toplu taşıma kartını, `.06` tarih dilimli yemek istisnasını, `.07` 4691/5746 ücret vergi rejimleri ile 5746/15746 SGK desteğini, `.08` çalışan sigorta primi indirimini, `.09` işveren özel sağlık/BES koordinasyonunu ve `.10` net ücret sonrası kesintileri açar. `.11` doğrulanmış puantajdan ücret türetmeyi ekler. Aktif `tr-2026.12.json`, geriye dönük SGK dönem tahsisini ayrıca açar.
 
@@ -260,9 +266,14 @@ Kullanıcı request içinde yalnızca config’te tanımlı `code`, birim `amoun
 
 ## Yayına alma kontrol listesi
 
+Şema 2 yapılandırılmış kazanç modelini açar. Şema 3 aynı kazanç modelini kullanır ve ayrıca açık `insurance_regime` ister; yeni sigorta profilleri şema 3 ile yayınlanmalıdır.
+
 1. Yeni dosyanın `schema_version`, `valid_from`, `valid_to` ve `rule_set_version` değerlerini güncelle.
 2. Her yeni oran, eşik, kazanç, teşvik veya destek için `rule_id`, birincil `source_id`, gerekiyorsa `additional_source_ids`, URL ve `retrieved_at` ekle.
 3. `go run ./cmd/bordro-api -config <dosya> -validate-config` çalıştır.
 4. İlgili benchmark/edge-case testlerini ekle; dış hesaplayıcı farkı varsa toleransı test fixture’ında açıkça belirt.
 5. Config’i mevcut dosyanın üzerine yazma; yeni commit ve yeni sürüm olarak yayınla.
 6. Yayınlanan artefaktın `rule_set_version` ve `rule_set_sha256` değerlerini birlikte kaydet.
+7. `config/releases/` altında config exact SHA’sını ve rollback hedefini taşıyan `candidate` manifest oluştur.
+8. Muhasebe ve hukuk onaylarını ayrı kimlik/zaman alanlarıyla kaydetmeden manifesti `released` yapma.
+9. Deployment öncesinde manifesti `-require-released` ile doğrula; ayrıntılı akış [`releases/README.md`](releases/README.md) içindedir.

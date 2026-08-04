@@ -14,6 +14,7 @@ import (
 
 	"github.com/cevrim/bordro-agent/internal/api"
 	"github.com/cevrim/bordro-agent/internal/engine"
+	"github.com/cevrim/bordro-agent/internal/release"
 	"github.com/cevrim/bordro-agent/internal/rules"
 )
 
@@ -21,7 +22,19 @@ func main() {
 	configPath := flag.String("config", "config/tr-2026.12.json", "rule config path")
 	address := flag.String("addr", defaultAddress(), "HTTP listen address")
 	validateOnly := flag.Bool("validate-config", false, "validate config and exit")
+	verifyReleaseManifest := flag.String("verify-release-manifest", "", "release manifest path to verify and exit")
+	releaseManifest := flag.String("release-manifest", "", "release manifest required by the running config")
+	requireReleased := flag.Bool("require-released", false, "require accounting/legal-approved released manifest status")
 	flag.Parse()
+	if *verifyReleaseManifest != "" {
+		manifest, err := release.VerifyFile(*verifyReleaseManifest, *requireReleased)
+		if err != nil {
+			slog.Error("release manifest doğrulanamadı", "error", err)
+			os.Exit(1)
+		}
+		fmt.Printf("release manifest geçerli: status=%s profile=%s version=%s sha256=%s\n", manifest.Status, manifest.Artifact.ProfileID, manifest.Artifact.RuleSetVersion, manifest.Artifact.RuleSetSHA256)
+		return
+	}
 
 	config, err := rules.LoadFile(*configPath)
 	if err != nil {
@@ -31,6 +44,17 @@ func main() {
 	if *validateOnly {
 		fmt.Printf("config geçerli: profile=%s version=%s\n", config.ProfileID, config.RuleSetVersion)
 		return
+	}
+	if *releaseManifest != "" {
+		manifest, err := release.VerifyFile(*releaseManifest, *requireReleased)
+		if err != nil {
+			slog.Error("release manifest doğrulanamadı", "error", err)
+			os.Exit(1)
+		}
+		if manifest.Artifact.ProfileID != config.ProfileID || manifest.Artifact.RuleSetVersion != config.RuleSetVersion || manifest.Artifact.RuleSetSHA256 != config.ArtifactSHA256 {
+			slog.Error("release manifest deployment config ile eşleşmiyor")
+			os.Exit(1)
+		}
 	}
 
 	calculator := engine.New(config)

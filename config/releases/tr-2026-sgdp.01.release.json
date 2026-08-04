@@ -1,0 +1,20 @@
+{
+  "schema_version": "1",
+  "status": "candidate",
+  "created_at": "2026-08-04",
+  "artifact": {
+    "path": "../tr-2026-sgdp.01.json",
+    "profile_id": "tr-private-4a-sgdp",
+    "rule_set_version": "tr-2026-sgdp.01",
+    "rule_set_sha256": "0a7e35945ff9dbe77797444060f070e29d5345b503c1d29e10be72ec47cafef1"
+  },
+  "approvals": {
+    "accounting": {
+      "status": "pending"
+    },
+    "legal": {
+      "status": "pending"
+    }
+  },
+  "notes": "İlk SGDP teknik profil adayı; gerçek vaka pilotu ile muhasebe ve hukuk onayı bekleniyor. Teşvik, işveren desteği ve geniş kazanç kataloğu bilinçli olarak kapsam dışıdır."
+}
