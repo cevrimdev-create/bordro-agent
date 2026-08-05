@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Bordro Agent API",
-    "version": "0.16.0",
-    "description": "Stateless, config-driven Türkiye payroll calculation API. All endpoints except GET /healthz require the BORDRO_API_KEY value as an Authorization: Bearer token. Tenant authorization and rate limiting remain gateway responsibilities."
+    "version": "0.17.0",
+    "description": "Config-driven Türkiye payroll calculation API. All endpoints except GET /healthz require the BORDRO_API_KEY value as an Authorization: Bearer token. Bundled rule sets can be switched in memory at runtime; tenant authorization and rate limiting remain gateway responsibilities."
   },
   "security": [
     { "bearerAuth": [] }
@@ -28,10 +28,75 @@
         }
       }
     },
+    "/v1/configs": {
+      "get": {
+        "operationId": "listRuntimeConfigs",
+        "summary": "List bundled runtime-selectable rule configs",
+        "description": "Returns the configs loaded from the startup config directory and identifies the active in-memory package.",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RuntimeConfigsResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/configs/activate": {
+      "post": {
+        "operationId": "activateRuntimeConfig",
+        "summary": "Switch the active bundled rule config in memory",
+        "description": "The selection applies globally to new requests on this service instance. It is not persisted and resets to the -config package after restart.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ActivateConfigRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Config activated",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ActivateConfigResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed or incomplete selection",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "404": {
+            "description": "Requested config is not in the startup catalog",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    },
     "/v1/capabilities": {
       "get": {
         "operationId": "getCapabilities",
         "summary": "Describe the loaded rule-set contract",
+        "description": "Without query parameters, describes the operationally active package. With both profile_id and rule_set_version, describes that bundled package without changing the active package.",
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "rule_set_version",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response",
@@ -87,6 +152,7 @@
       "post": {
         "operationId": "calculatePayroll",
         "summary": "Calculate one employee payroll period",
+        "description": "The bundled config is resolved from the request's profile_id and rule_set_version. Requests using different rule-set versions can run concurrently without changing one another's config.",
         "requestBody": {
           "required": true,
           "content": {
@@ -192,7 +258,7 @@
       "post": {
         "operationId": "calculatePayrollBatch",
         "summary": "Atomically calculate and reconcile one workplace payroll period",
-        "description": "All calculations must belong to the same profile, rule set, period, payment date and workplace facts. Every allocated employer support must exactly match a confirmed workplace eligible-day total; otherwise no calculation result is returned.",
+        "description": "The bundled config is resolved from the first calculation's profile_id and rule_set_version. All calculations must belong to the same profile, rule set, period, payment date and workplace facts. Every allocated employer support must exactly match a confirmed workplace eligible-day total; otherwise no calculation result is returned.",
         "requestBody": {
           "required": true,
           "content": {
@@ -298,7 +364,7 @@
       "post": {
         "operationId": "allocateRetroactiveSGK",
         "summary": "Allocate verified retroactive SGK earnings across explicit period capacities",
-        "description": "This endpoint does not amend declarations or retain payroll history. The caller supplies authoritative period days and existing SGK bases.",
+        "description": "The bundled config is resolved from the request's profile_id and rule_set_version. This endpoint does not amend declarations or retain payroll history. The caller supplies authoritative period days and existing SGK bases.",
         "requestBody": {
           "required": true,
           "content": {
@@ -396,6 +462,53 @@
           "currency": { "type": "string", "const": "TRY" }
         },
         "additionalProperties": true
+      },
+      "RuntimeConfigMetadata": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "profile_id", "insurance_regime", "rule_set_version", "rule_set_sha256", "valid_from", "valid_to", "currency", "active"],
+        "properties": {
+          "schema_version": { "type": "string" },
+          "profile_id": { "type": "string" },
+          "insurance_regime": { "type": "string", "enum": ["standard_4a", "sgdp_4a"] },
+          "rule_set_version": { "type": "string" },
+          "rule_set_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "valid_from": { "type": "string", "format": "date" },
+          "valid_to": { "type": "string", "format": "date" },
+          "currency": { "type": "string", "const": "TRY" },
+          "active": { "type": "boolean" }
+        }
+      },
+      "RuntimeConfigsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["active", "configs"],
+        "properties": {
+          "active": { "$ref": "#/components/schemas/RuntimeConfigMetadata" },
+          "configs": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/RuntimeConfigMetadata" }
+          }
+        }
+      },
+      "ActivateConfigRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["profile_id", "rule_set_version"],
+        "properties": {
+          "profile_id": { "type": "string", "minLength": 1 },
+          "rule_set_version": { "type": "string", "minLength": 1 }
+        }
+      },
+      "ActivateConfigResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["previous", "active", "persisted"],
+        "properties": {
+          "previous": { "$ref": "#/components/schemas/RuntimeConfigMetadata" },
+          "active": { "$ref": "#/components/schemas/RuntimeConfigMetadata" },
+          "persisted": { "type": "boolean", "const": false }
+        }
       },
       "CallerConfigMetadata": {
         "type": "object",

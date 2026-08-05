@@ -6,6 +6,8 @@ Paketler deployment sırasında `-config` ile yüklenebildiği gibi dış entegr
 
 Servis config yüklenirken dosyanın tam byte içeriğinden SHA-256 üretir. Bu kimlik JSON içine elle yazılmaz; `rule_set_sha256` olarak health, capabilities ve hesap sonucunda döndürülür. Aynı `rule_set_version` altında dosya içeriğinin değiştirilmesi hash’i değiştirir ve artefakt bütünlüğü farkını görünür kılar.
 
+Çalışan servis, başlangıç `-config` dosyasına ek olarak aynı klasördeki üst seviye JSON paketlerini runtime kataloğuna yükler. Yetkili çağıran `GET /v1/configs` ile paket kimliklerini listeleyip `POST /v1/configs/activate` ile operasyonel aktif paketi değiştirebilir. Tekil, batch ve geriye dönük SGK hesaplarında ise `profile_id` ve `rule_set_version` istekten alınır; her istek kendi config engine’iyle çözülür ve farklı şirketlerin paketleri birbirine karışmaz. Aktivasyon yalnız bellekte tutulur, restart sonrasında başlangıç config’ine döner; `config/releases/` manifestleri kataloğa alınmaz.
+
 ## Alanların sorumluluğu
 
 Şema 3 paketlerinde `insurance_regime`, `standard_4a` veya `sgdp_4a` olarak açıkça yazılır; profil doğrulamasını ve prim çıktı kalemlerini belirler.

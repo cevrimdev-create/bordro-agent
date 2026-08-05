@@ -51,7 +51,7 @@ go run ./cmd/bordro-api -config config/tr-2026.12.json -addr :8080
 
 Sunucu `BORDRO_API_KEY` olmadan veya anahtar 32 karakterden kısaysa başlamaz. `GET /healthz` platform sağlık kontrolü için anonimdir; diğer tüm endpoint’ler `Authorization: Bearer` başlığı ister.
 
-Servis sabit deployment config’i için `POST /v1/calculate`, `POST /v1/calculate-batch` ve `POST /v1/allocate-retroactive-sgk` endpoint’lerini açar. Dışarıdan sağlanan config’ler `POST /v1/configs/validate`, `POST /v1/calculate-with-config`, `POST /v1/calculate-batch-with-config` ve `POST /v1/allocate-retroactive-sgk-with-config` üzerinden hiçbir veri saklanmadan kullanılabilir. `GET /v1/capabilities` ve `GET /healthz` yalnız deployment config’ini açıklar.
+Servis aktif runtime config’i için `POST /v1/calculate`, `POST /v1/calculate-batch` ve `POST /v1/allocate-retroactive-sgk` endpoint’lerini açar. Dışarıdan sağlanan config’ler `POST /v1/configs/validate`, `POST /v1/calculate-with-config`, `POST /v1/calculate-batch-with-config` ve `POST /v1/allocate-retroactive-sgk-with-config` üzerinden hiçbir veri saklanmadan kullanılabilir. `GET /v1/configs` katalogu ve aktif paketi, `GET /v1/capabilities` ile `GET /healthz` ise aktif runtime config’i açıklar.
 
 Makine-okunabilir HTTP sözleşmesi [`api/openapi.json`](api/openapi.json) içindedir. OpenAPI dosyası tek çalışan, işyeri-dönem batch ve geriye dönük SGK tahsis endpoint’lerini; capabilities/health yanıtlarını, strict request alanlarını ve hata modellerini tanımlar.
 
@@ -64,7 +64,39 @@ curl -sS http://localhost:8080/v1/capabilities \
   -H "Authorization: Bearer $BORDRO_API_KEY"
 ```
 
+Belirli bir şirketin kullanacağı paketin form sözleşmesini keşfetmek için config kimliğini query ile ver:
+
+```bash
+curl -sS 'http://localhost:8080/v1/capabilities?profile_id=tr-private-4a&rule_set_version=tr-2026.12' \
+  -H "Authorization: Bearer $BORDRO_API_KEY"
+```
+
 Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Her kazanç için miktar birimi, varsa kabul edilen azami birim tutar, nakit ödenip ödenmediği, işveren maliyetine girip girmediği, SGK/GV/damga matrah davranışları, tarihli istisna `periods` dizileri ve gerekli doğrulanmış `required_claim_facts` ilan edilir. Çalışan sigorta primi indirimleri `income_tax_deductions`, işveren özel sağlık/BES kuralları `employer_benefits`, net kesintiler `post_tax_deductions`, puantaj aritmetiği `timekeeping_policy`, geriye dönük tahsis davranışı `retroactive_sgk_policy`, SGK teşvikleri `incentives`, 4691/5746 ücret rejimleri `wage_tax_incentives` ve işyeri bazlı krediler `employer_supports` altında gösterilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
+
+## Canlı serviste config seçimi
+
+Servis tek kez başlatıldıktan sonra aynı instance içindeki paketler arasında geçiş yapılabilir. Başlangıçta `-config` ile seçilen paket aktif olur; `-config` dosyasının bulunduğu klasördeki üst seviye `*.json` paketler runtime config kataloğuna alınır. Release manifestleri veya `config/releases/` altındaki dosyalar kataloğa dahil edilmez.
+
+Katalogu listele:
+
+```bash
+curl -sS http://localhost:8080/v1/configs \
+  -H "Authorization: Bearer $BORDRO_API_KEY"
+```
+
+Config’i canlı olarak değiştir:
+
+```bash
+curl -sS -X POST http://localhost:8080/v1/configs/activate \
+  -H "Authorization: Bearer $BORDRO_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "profile_id": "tr-private-4a-sgdp",
+    "rule_set_version": "tr-2026-sgdp.01"
+  }'
+```
+
+Bu seçim bellekte tutulur ve `GET /v1/capabilities` ile `GET /healthz` için aktif paketi değiştirir. Asıl hesap endpoint’lerinde (`/v1/calculate`, batch ve geriye dönük SGK) `profile_id` ve `rule_set_version` istekten okunur; servis ilgili paketi katalogdan request-scoped olarak çözer. Böylece aynı anda `.12` isteyen bir şirket ile `.01` isteyen başka bir şirket birbirini etkilemez. Devam eden hesap kendi engine snapshot’ıyla tamamlanır. `persisted: false` olduğu için servis yeniden başlarsa başlangıçtaki `-config` paketi aktif görünür; hesap istekleri yine kendi `profile_id`/`rule_set_version` çiftine göre çözülür. `POST /v1/configs/activate` daha çok varsayılan görünümü/operasyonel aktif paketi değiştirmek içindir; farklı şirketler için bunu çağırmak gerekmez.
 
 ## Dışarıdan config kullanımı
 

@@ -31,7 +31,7 @@ func TestOpenAPIContractIsValidJSONAndListsRoutes(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatalf("decode OpenAPI contract: %v", err)
 	}
-	if document.OpenAPI != "3.1.0" || document.Info.Version != "0.16.0" {
+	if document.OpenAPI != "3.1.0" || document.Info.Version != "0.17.0" {
 		t.Fatalf("unexpected OpenAPI identity: version=%q api=%q", document.OpenAPI, document.Info.Version)
 	}
 	if len(document.Security) != 1 {
@@ -55,12 +55,12 @@ func TestOpenAPIContractIsValidJSONAndListsRoutes(t *testing.T) {
 	if healthOperation.Get.Security == nil || len(healthOperation.Get.Security) != 0 {
 		t.Fatalf("health endpoint must explicitly disable authentication: %#v", healthOperation.Get.Security)
 	}
-	for _, route := range []string{"/healthz", "/v1/capabilities", "/v1/configs/validate", "/v1/calculate", "/v1/calculate-with-config", "/v1/calculate-batch", "/v1/calculate-batch-with-config", "/v1/allocate-retroactive-sgk", "/v1/allocate-retroactive-sgk-with-config"} {
+	for _, route := range []string{"/healthz", "/v1/configs", "/v1/configs/activate", "/v1/capabilities", "/v1/configs/validate", "/v1/calculate", "/v1/calculate-with-config", "/v1/calculate-batch", "/v1/calculate-batch-with-config", "/v1/allocate-retroactive-sgk", "/v1/allocate-retroactive-sgk-with-config"} {
 		if _, exists := document.Paths[route]; !exists {
 			t.Errorf("OpenAPI contract is missing route %s", route)
 		}
 	}
-	for _, schema := range []string{"CallerRuleConfig", "CallerConfigMetadata", "CallerConfigValidationResponse", "CallerConfigCalculationRequest", "CallerConfigBatchRequest", "CallerConfigRetroactiveSGKRequest", "CallerConfigCalculationResponse", "CallerConfigBatchResponse", "CallerConfigRetroactiveSGKResponse", "CalculationInput", "CalculationResult", "IncomeTaxDeductionClaim", "IncomeTaxDeductionLineItem", "IncomeTaxDeductionLimitsCapability", "IncomeTaxDeductionCapability", "EmployerBenefitClaim", "EmployerBenefitLineItem", "EmployerBenefitLimitsCapability", "EmployerBenefitCapability", "PostTaxDeductionClaim", "PostTaxDeductionLineItem", "PostTaxDeductionLimitsCapability", "PostTaxDeductionCapability", "TimekeepingInput", "TimekeepingDerivation", "TimekeepingPolicyCapability", "RetroactiveSGKAllocationInput", "RetroactiveSGKPeriodInput", "RetroactiveSGKAllocationResult", "RetroactiveSGKPeriodAllocation", "RetroactiveSGKPolicyCapability", "WageTaxIncentiveClaim", "WageTaxIncentiveLineItem", "WageTaxIncentiveCapability", "EarningSegment", "EarningLineItem", "EarningSegmentLineItem", "EarningCapability", "EarningBaseTreatmentCapability", "EarningBaseTreatmentPeriodCapability", "BatchCalculationInput", "BatchCalculationResult", "BatchCalculationTotals", "EmployerSupportReconciliationInput", "EmployerSupportReconciliationResult", "CapabilitiesResponse", "ErrorResponse"} {
+	for _, schema := range []string{"RuntimeConfigMetadata", "RuntimeConfigsResponse", "ActivateConfigRequest", "ActivateConfigResponse", "CallerRuleConfig", "CallerConfigMetadata", "CallerConfigValidationResponse", "CallerConfigCalculationRequest", "CallerConfigBatchRequest", "CallerConfigRetroactiveSGKRequest", "CallerConfigCalculationResponse", "CallerConfigBatchResponse", "CallerConfigRetroactiveSGKResponse", "CalculationInput", "CalculationResult", "IncomeTaxDeductionClaim", "IncomeTaxDeductionLineItem", "IncomeTaxDeductionLimitsCapability", "IncomeTaxDeductionCapability", "EmployerBenefitClaim", "EmployerBenefitLineItem", "EmployerBenefitLimitsCapability", "EmployerBenefitCapability", "PostTaxDeductionClaim", "PostTaxDeductionLineItem", "PostTaxDeductionLimitsCapability", "PostTaxDeductionCapability", "TimekeepingInput", "TimekeepingDerivation", "TimekeepingPolicyCapability", "RetroactiveSGKAllocationInput", "RetroactiveSGKPeriodInput", "RetroactiveSGKAllocationResult", "RetroactiveSGKPeriodAllocation", "RetroactiveSGKPolicyCapability", "WageTaxIncentiveClaim", "WageTaxIncentiveLineItem", "WageTaxIncentiveCapability", "EarningSegment", "EarningLineItem", "EarningSegmentLineItem", "EarningCapability", "EarningBaseTreatmentCapability", "EarningBaseTreatmentPeriodCapability", "BatchCalculationInput", "BatchCalculationResult", "BatchCalculationTotals", "EmployerSupportReconciliationInput", "EmployerSupportReconciliationResult", "CapabilitiesResponse", "ErrorResponse"} {
 		if _, exists := document.Components.Schemas[schema]; !exists {
 			t.Errorf("OpenAPI contract is missing schema %s", schema)
 		}
