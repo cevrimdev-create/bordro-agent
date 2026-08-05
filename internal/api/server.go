@@ -16,8 +16,7 @@ import (
 )
 
 type Server struct {
-	calculator engine.Calculator
-	config     rules.Config
+	configManager *ConfigManager
 }
 
 const maxRequestBodyBytes int64 = 1 << 20
@@ -42,6 +41,34 @@ type capabilitiesResponse struct {
 	Incentives               []incentiveCapability               `json:"incentives"`
 	WageTaxIncentives        []wageTaxIncentiveCapability        `json:"wage_tax_incentives"`
 	EmployerSupports         []employerSupportCapability         `json:"employer_supports"`
+}
+
+type runtimeConfigMetadata struct {
+	SchemaVersion   string `json:"schema_version"`
+	ProfileID       string `json:"profile_id"`
+	InsuranceRegime string `json:"insurance_regime"`
+	RuleSetVersion  string `json:"rule_set_version"`
+	RuleSetSHA256   string `json:"rule_set_sha256"`
+	ValidFrom       string `json:"valid_from"`
+	ValidTo         string `json:"valid_to"`
+	Currency        string `json:"currency"`
+	Active          bool   `json:"active"`
+}
+
+type runtimeConfigsResponse struct {
+	Active  runtimeConfigMetadata   `json:"active"`
+	Configs []runtimeConfigMetadata `json:"configs"`
+}
+
+type activateConfigRequest struct {
+	ProfileID      string `json:"profile_id"`
+	RuleSetVersion string `json:"rule_set_version"`
+}
+
+type activateConfigResponse struct {
+	Previous  runtimeConfigMetadata `json:"previous"`
+	Active    runtimeConfigMetadata `json:"active"`
+	Persisted bool                  `json:"persisted"`
 }
 
 type incomeTaxDeductionLimitsCapability struct {
@@ -204,12 +231,25 @@ type employerSupportCapability struct {
 }
 
 func NewServer(calculator engine.Calculator, config rules.Config) *Server {
-	return &Server{calculator: calculator, config: config}
+	manager, err := newConfigManager(config, calculator, []rules.Config{config})
+	if err != nil {
+		panic(err)
+	}
+	return NewServerWithConfigManager(manager)
+}
+
+func NewServerWithConfigManager(manager *ConfigManager) *Server {
+	if manager == nil {
+		panic("config manager is required")
+	}
+	return &Server{configManager: manager}
 }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
+	mux.HandleFunc("GET /v1/configs", s.listConfigs)
+	mux.HandleFunc("POST /v1/configs/activate", s.activateConfig)
 	mux.HandleFunc("GET /v1/capabilities", s.capabilities)
 	mux.HandleFunc("POST /v1/configs/validate", s.validateCallerConfig)
 	mux.HandleFunc("POST /v1/calculate", s.calculate)
@@ -222,17 +262,100 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
+	config := s.configManager.currentConfig()
 	writeJSON(w, http.StatusOK, map[string]string{
 		"status":           "ok",
-		"profile_id":       s.config.ProfileID,
-		"rule_set_version": s.config.RuleSetVersion,
-		"rule_set_sha256":  s.config.ArtifactSHA256,
+		"profile_id":       config.ProfileID,
+		"rule_set_version": config.RuleSetVersion,
+		"rule_set_sha256":  config.ArtifactSHA256,
 	})
 }
 
-func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
-	earningTypes := make([]earningCapability, 0, len(s.config.EarningTypes))
-	for _, earning := range s.config.EarningTypes {
+func (s *Server) listConfigs(w http.ResponseWriter, _ *http.Request) {
+	active := s.configManager.currentConfig()
+	available := s.configManager.availableConfigs()
+	metadata := make([]runtimeConfigMetadata, 0, len(available))
+	for _, config := range available {
+		isActive := config.ProfileID == active.ProfileID &&
+			config.RuleSetVersion == active.RuleSetVersion &&
+			config.ArtifactSHA256 == active.ArtifactSHA256
+		metadata = append(metadata, runtimeConfigMetadataFor(config, isActive))
+	}
+	writeJSON(w, http.StatusOK, runtimeConfigsResponse{
+		Active:  runtimeConfigMetadataFor(active, true),
+		Configs: metadata,
+	})
+}
+
+func (s *Server) activateConfig(w http.ResponseWriter, r *http.Request) {
+	var request activateConfigRequest
+	if !decodeCallerConfigRequest(w, r, &request) {
+		return
+	}
+	if strings.TrimSpace(request.ProfileID) == "" || strings.TrimSpace(request.RuleSetVersion) == "" {
+		writeError(w, http.StatusBadRequest, "invalid_config_selection", "profile_id ve rule_set_version zorunludur", nil)
+		return
+	}
+	previous, active, err := s.configManager.activate(request.ProfileID, request.RuleSetVersion)
+	if errors.Is(err, errRuntimeConfigNotFound) {
+		writeError(w, http.StatusNotFound, "config_not_found", "istenen config bu servisin katalogunda yok", nil)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "config_activation_error", "config aktifleştirilemedi", nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, activateConfigResponse{
+		Previous:  runtimeConfigMetadataFor(previous, false),
+		Active:    runtimeConfigMetadataFor(active, true),
+		Persisted: false,
+	})
+}
+
+func (s *Server) requestCalculator(w http.ResponseWriter, profileID, ruleSetVersion string) (engine.Calculator, bool) {
+	issues := make([]engine.Issue, 0, 2)
+	if strings.TrimSpace(profileID) == "" {
+		issues = append(issues, engine.Issue{
+			Code:    "missing_required_fact",
+			Field:   "profile_id",
+			Message: "config seçimi için profile_id zorunludur",
+		})
+	}
+	if strings.TrimSpace(ruleSetVersion) == "" {
+		issues = append(issues, engine.Issue{
+			Code:    "missing_required_fact",
+			Field:   "rule_set_version",
+			Message: "config seçimi için rule_set_version zorunludur",
+		})
+	}
+	if len(issues) > 0 {
+		writeError(w, http.StatusUnprocessableEntity, "validation_error", "config seçimi doğrulanamadı", issues)
+		return nil, false
+	}
+
+	calculator, _, err := s.configManager.resolve(profileID, ruleSetVersion)
+	if errors.Is(err, errRuntimeConfigNotFound) {
+		writeError(w, http.StatusUnprocessableEntity, "config_not_available", "istenen profile_id ve rule_set_version runtime config kataloğunda yok", []engine.Issue{{
+			Code:    "config_not_available",
+			Field:   "rule_set_version",
+			Message: "servis başlangıcında yüklenmiş bir config seçilmelidir",
+		}})
+		return nil, false
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "config_resolution_error", "istek config’i çözümlenemedi", nil)
+		return nil, false
+	}
+	return calculator, true
+}
+
+func (s *Server) capabilities(w http.ResponseWriter, r *http.Request) {
+	config, ok := s.capabilitiesConfig(w, r)
+	if !ok {
+		return
+	}
+	earningTypes := make([]earningCapability, 0, len(config.EarningTypes))
+	for _, earning := range config.EarningTypes {
 		var maximumUnitAmount *string
 		if earning.MaximumUnitAmount != nil {
 			value := earning.MaximumUnitAmount.String()
@@ -265,8 +388,8 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 			SourceIDs:          earning.SourceIDs(),
 		})
 	}
-	incomeTaxDeductions := make([]incomeTaxDeductionCapability, 0, len(s.config.IncomeTaxDeductions))
-	for _, deduction := range s.config.IncomeTaxDeductions {
+	incomeTaxDeductions := make([]incomeTaxDeductionCapability, 0, len(config.IncomeTaxDeductions))
+	for _, deduction := range config.IncomeTaxDeductions {
 		requiredFacts := make([]claimFactCapability, 0, len(deduction.RequiredClaimFacts))
 		for _, requirement := range deduction.RequiredClaimFacts {
 			requiredFacts = append(requiredFacts, claimFactCapability{
@@ -289,7 +412,7 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 		})
 	}
 	var incomeTaxDeductionLimits *incomeTaxDeductionLimitsCapability
-	if limits := s.config.IncomeTaxDeductionLimits; limits != nil {
+	if limits := config.IncomeTaxDeductionLimits; limits != nil {
 		incomeTaxDeductionLimits = &incomeTaxDeductionLimitsCapability{
 			MonthlyGrossWageRate:        limits.MonthlyGrossWageRate.String(),
 			AnnualMinimumWageMultiplier: limits.AnnualMinimumWageMultiplier,
@@ -298,7 +421,7 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	var employerBenefitLimits *employerBenefitLimitsCapability
-	if limits := s.config.EmployerBenefitLimits; limits != nil {
+	if limits := config.EmployerBenefitLimits; limits != nil {
 		employerBenefitLimits = &employerBenefitLimitsCapability{
 			SGKExemptionMinimumWageRate:    limits.SGKExemptionMinimumWageRate.String(),
 			AllowedTaxAllocationPriorities: append([]string(nil), limits.AllowedTaxAllocationPriorities...),
@@ -306,8 +429,8 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 			SourceID:                       limits.SourceID,
 		}
 	}
-	employerBenefits := make([]employerBenefitCapability, 0, len(s.config.EmployerBenefits))
-	for _, benefit := range s.config.EmployerBenefits {
+	employerBenefits := make([]employerBenefitCapability, 0, len(config.EmployerBenefits))
+	for _, benefit := range config.EmployerBenefits {
 		requiredFacts := make([]claimFactCapability, 0, len(benefit.RequiredClaimFacts))
 		for _, requirement := range benefit.RequiredClaimFacts {
 			requiredFacts = append(requiredFacts, claimFactCapability{
@@ -324,14 +447,14 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 		})
 	}
 	var postTaxDeductionLimits *postTaxDeductionLimitsCapability
-	if limits := s.config.PostTaxDeductionLimits; limits != nil {
+	if limits := config.PostTaxDeductionLimits; limits != nil {
 		postTaxDeductionLimits = &postTaxDeductionLimitsCapability{
 			OrdinaryGarnishmentMaximumNetRate: limits.OrdinaryGarnishmentMaximumNetRate.String(),
 			RuleID:                            limits.RuleID, SourceID: limits.SourceID,
 		}
 	}
-	postTaxDeductions := make([]postTaxDeductionCapability, 0, len(s.config.PostTaxDeductions))
-	for _, deduction := range s.config.PostTaxDeductions {
+	postTaxDeductions := make([]postTaxDeductionCapability, 0, len(config.PostTaxDeductions))
+	for _, deduction := range config.PostTaxDeductions {
 		requiredFacts := make([]claimFactCapability, 0, len(deduction.RequiredClaimFacts))
 		for _, requirement := range deduction.RequiredClaimFacts {
 			requiredFacts = append(requiredFacts, claimFactCapability{
@@ -350,7 +473,7 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 		})
 	}
 	var timekeepingPolicy *timekeepingPolicyCapability
-	if policy := s.config.TimekeepingPolicy; policy != nil {
+	if policy := config.TimekeepingPolicy; policy != nil {
 		timekeepingPolicy = &timekeepingPolicyCapability{
 			SalaryMonthDays:              policy.SalaryMonthDays,
 			MonthlyNormalHours:           policy.MonthlyNormalHours,
@@ -365,7 +488,7 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	var retroactiveSGKPolicy *retroactiveSGKPolicyCapability
-	if policy := s.config.RetroactiveSGKPolicy; policy != nil {
+	if policy := config.RetroactiveSGKPolicy; policy != nil {
 		retroactiveSGKPolicy = &retroactiveSGKPolicyCapability{
 			WageUsesEarningPeriod:  policy.WageUsesEarningPeriod,
 			NonWageFollowingMonths: policy.NonWageFollowingMonths,
@@ -373,8 +496,8 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 			SourceIDs:              policy.SourceIDs(),
 		}
 	}
-	incentives := make([]incentiveCapability, 0, len(s.config.Incentives))
-	for _, incentive := range s.config.Incentives {
+	incentives := make([]incentiveCapability, 0, len(config.Incentives))
+	for _, incentive := range config.Incentives {
 		var rate *string
 		if incentive.Rate != nil {
 			value := incentive.Rate.String()
@@ -406,8 +529,8 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 			SourceIDs:             sourceIDs,
 		})
 	}
-	employerSupports := make([]employerSupportCapability, 0, len(s.config.EmployerSupports))
-	for _, support := range s.config.EmployerSupports {
+	employerSupports := make([]employerSupportCapability, 0, len(config.EmployerSupports))
+	for _, support := range config.EmployerSupports {
 		requiredFacts := make([]claimFactCapability, 0, len(support.RequiredClaimFacts))
 		for _, requirement := range support.RequiredClaimFacts {
 			requiredFacts = append(requiredFacts, claimFactCapability{
@@ -433,8 +556,8 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 			SourceIDs:          sourceIDs,
 		})
 	}
-	wageTaxIncentives := make([]wageTaxIncentiveCapability, 0, len(s.config.WageTaxIncentives))
-	for _, incentive := range s.config.WageTaxIncentives {
+	wageTaxIncentives := make([]wageTaxIncentiveCapability, 0, len(config.WageTaxIncentives))
+	for _, incentive := range config.WageTaxIncentives {
 		var fixedRate *string
 		if incentive.IncomeTaxReliefRate != nil {
 			value := incentive.IncomeTaxReliefRate.String()
@@ -472,13 +595,13 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, capabilitiesResponse{
-		ProfileID:                s.config.ProfileID,
-		InsuranceRegime:          s.config.EffectiveInsuranceRegime(),
-		RuleSetVersion:           s.config.RuleSetVersion,
-		RuleSetSHA256:            s.config.ArtifactSHA256,
-		ValidFrom:                s.config.ValidFrom,
-		ValidTo:                  s.config.ValidTo,
-		Currency:                 s.config.Currency,
+		ProfileID:                config.ProfileID,
+		InsuranceRegime:          config.EffectiveInsuranceRegime(),
+		RuleSetVersion:           config.RuleSetVersion,
+		RuleSetSHA256:            config.ArtifactSHA256,
+		ValidFrom:                config.ValidFrom,
+		ValidTo:                  config.ValidTo,
+		Currency:                 config.Currency,
 		EarningTypes:             earningTypes,
 		IncomeTaxDeductionLimits: incomeTaxDeductionLimits,
 		IncomeTaxDeductions:      incomeTaxDeductions,
@@ -492,6 +615,28 @@ func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
 		WageTaxIncentives:        wageTaxIncentives,
 		EmployerSupports:         employerSupports,
 	})
+}
+
+func (s *Server) capabilitiesConfig(w http.ResponseWriter, r *http.Request) (rules.Config, bool) {
+	profileID := strings.TrimSpace(r.URL.Query().Get("profile_id"))
+	ruleSetVersion := strings.TrimSpace(r.URL.Query().Get("rule_set_version"))
+	if profileID == "" && ruleSetVersion == "" {
+		return s.configManager.currentConfig(), true
+	}
+	if profileID == "" || ruleSetVersion == "" {
+		writeError(w, http.StatusBadRequest, "invalid_config_selection", "profile_id ve rule_set_version birlikte verilmelidir", nil)
+		return rules.Config{}, false
+	}
+	_, config, err := s.configManager.resolve(profileID, ruleSetVersion)
+	if errors.Is(err, errRuntimeConfigNotFound) {
+		writeError(w, http.StatusNotFound, "config_not_found", "istenen config bu servisin kataloğunda yok", nil)
+		return rules.Config{}, false
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "config_resolution_error", "capabilities config’i çözümlenemedi", nil)
+		return rules.Config{}, false
+	}
+	return config, true
 }
 
 func earningTreatmentCapability(treatment rules.EarningBaseTreatment) earningBaseTreatmentCapability {
@@ -533,7 +678,11 @@ func (s *Server) calculate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := s.calculator.Calculate(r.Context(), input)
+	calculator, ok := s.requestCalculator(w, input.ProfileID, input.RuleSetVersion)
+	if !ok {
+		return
+	}
+	result, err := calculator.Calculate(r.Context(), input)
 	if err != nil {
 		var validation *engine.ValidationError
 		if errors.As(err, &validation) {
@@ -567,7 +716,15 @@ func (s *Server) calculateBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := s.calculator.CalculateBatch(r.Context(), input)
+	calculator, _ := s.configManager.snapshot()
+	if len(input.Calculations) > 0 {
+		requestCalculator, ok := s.requestCalculator(w, input.Calculations[0].ProfileID, input.Calculations[0].RuleSetVersion)
+		if !ok {
+			return
+		}
+		calculator = requestCalculator
+	}
+	result, err := calculator.CalculateBatch(r.Context(), input)
 	if err != nil {
 		var validation *engine.ValidationError
 		if errors.As(err, &validation) {
@@ -601,7 +758,11 @@ func (s *Server) allocateRetroactiveSGK(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	result, err := s.calculator.AllocateRetroactiveSGK(r.Context(), input)
+	calculator, ok := s.requestCalculator(w, input.ProfileID, input.RuleSetVersion)
+	if !ok {
+		return
+	}
+	result, err := calculator.AllocateRetroactiveSGK(r.Context(), input)
 	if err != nil {
 		var validation *engine.ValidationError
 		if errors.As(err, &validation) {

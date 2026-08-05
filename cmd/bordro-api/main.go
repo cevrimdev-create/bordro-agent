@@ -8,18 +8,19 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/cevrim/bordro-agent/internal/api"
-	"github.com/cevrim/bordro-agent/internal/engine"
 	"github.com/cevrim/bordro-agent/internal/release"
 	"github.com/cevrim/bordro-agent/internal/rules"
 )
 
 func main() {
 	configPath := flag.String("config", "config/tr-2026.12.json", "rule config path")
+	configDir := flag.String("config-dir", "", "directory containing runtime-selectable rule configs")
 	address := flag.String("addr", defaultAddress(), "HTTP listen address")
 	validateOnly := flag.Bool("validate-config", false, "validate config and exit")
 	verifyReleaseManifest := flag.String("verify-release-manifest", "", "release manifest path to verify and exit")
@@ -57,13 +58,26 @@ func main() {
 		}
 	}
 
-	calculator := engine.New(config)
+	selectedConfigDir := strings.TrimSpace(*configDir)
+	if selectedConfigDir == "" {
+		selectedConfigDir = filepath.Dir(*configPath)
+	}
+	catalog, err := loadConfigCatalog(selectedConfigDir)
+	if err != nil {
+		slog.Error("runtime config kataloğu yüklenemedi", "error", err)
+		os.Exit(1)
+	}
+	configManager, err := api.NewConfigManager(config, catalog)
+	if err != nil {
+		slog.Error("runtime config yöneticisi oluşturulamadı", "error", err)
+		os.Exit(1)
+	}
 	authenticator, err := api.NewAPIKeyAuthenticator(os.Getenv("BORDRO_API_KEY"))
 	if err != nil {
 		slog.Error("API kimlik doğrulaması yapılandırılamadı", "error", err)
 		os.Exit(1)
 	}
-	handler := authenticator.Handler(api.NewServer(calculator, config).Handler())
+	handler := authenticator.Handler(api.NewServerWithConfigManager(configManager).Handler())
 	server := api.NewHTTPServer(handler, *address)
 
 	serverErrors := make(chan error, 1)
@@ -89,6 +103,34 @@ func main() {
 			os.Exit(1)
 		}
 	}
+}
+
+func loadConfigCatalog(configDir string) ([]rules.Config, error) {
+	info, err := os.Stat(configDir)
+	if err != nil {
+		return nil, fmt.Errorf("config directory %q okunamadı: %w", configDir, err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("config directory %q bir klasör değil", configDir)
+	}
+
+	paths, err := filepath.Glob(filepath.Join(configDir, "*.json"))
+	if err != nil {
+		return nil, fmt.Errorf("config dosyaları listelenemedi: %w", err)
+	}
+	if len(paths) == 0 {
+		return nil, fmt.Errorf("config directory %q içinde JSON config bulunamadı", configDir)
+	}
+
+	catalog := make([]rules.Config, 0, len(paths))
+	for _, path := range paths {
+		config, err := rules.LoadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("runtime config %q yüklenemedi: %w", path, err)
+		}
+		catalog = append(catalog, config)
+	}
+	return catalog, nil
 }
 
 func defaultAddress() string {
