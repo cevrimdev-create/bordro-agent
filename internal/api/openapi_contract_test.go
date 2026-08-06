@@ -31,7 +31,7 @@ func TestOpenAPIContractIsValidJSONAndListsRoutes(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatalf("decode OpenAPI contract: %v", err)
 	}
-	if document.OpenAPI != "3.1.0" || document.Info.Version != "0.17.0" {
+	if document.OpenAPI != "3.1.0" || document.Info.Version != "0.18.0" {
 		t.Fatalf("unexpected OpenAPI identity: version=%q api=%q", document.OpenAPI, document.Info.Version)
 	}
 	if len(document.Security) != 1 {
@@ -75,11 +75,11 @@ func TestOpenAPIContractIsValidJSONAndListsRoutes(t *testing.T) {
 		"EarningCapability":                 {"maximum_unit_amount", "required_claim_facts"},
 		"EarningBaseTreatmentCapability":    {"periods"},
 		"PriorState":                        {"cumulative_insurance_pension_deduction_before_period"},
-		"CalculationInput":                  {"income_tax_deductions", "employer_benefits", "post_tax_deductions", "timekeeping", "tax_deduction_allocation_priority", "wage_tax_incentives"},
+		"CalculationInput":                  {"salary_input_mode", "income_tax_deductions", "employer_benefits", "post_tax_deductions", "timekeeping", "tax_deduction_allocation_priority", "wage_tax_incentives"},
 		"Bases":                             {"income_tax_base_before_deductions", "income_tax_deductions", "employer_benefit_gross_up", "employer_benefit_settlement", "employer_pension_business_deduction"},
-		"CalculationResult":                 {"income_tax_deductions", "employer_benefits", "post_tax_deductions", "timekeeping", "net_pay_before_post_tax_deductions", "employer_tax_incentives"},
+		"CalculationResult":                 {"salary_input_mode", "net_salary_target", "income_tax_deductions", "employer_benefits", "post_tax_deductions", "timekeeping", "net_pay_before_post_tax_deductions", "employer_tax_incentives"},
 		"BatchCalculationTotals":            {"income_tax_deductions_total"},
-		"CapabilitiesResponse":              {"insurance_regime", "income_tax_deduction_limits", "income_tax_deductions", "employer_benefit_limits", "employer_benefits", "post_tax_deduction_limits", "post_tax_deductions", "timekeeping_policy", "retroactive_sgk_policy", "wage_tax_incentives"},
+		"CapabilitiesResponse":              {"insurance_regime", "salary_input_modes", "income_tax_deduction_limits", "income_tax_deductions", "employer_benefit_limits", "employer_benefits", "post_tax_deduction_limits", "post_tax_deductions", "timekeeping_policy", "retroactive_sgk_policy", "wage_tax_incentives"},
 		"RetroactiveSGKAllocationInput":     {"payment_kind", "earning_period", "payment_period", "periods"},
 		"RetroactiveSGKAllocationResult":    {"allocations", "allocated_amount", "unallocated_amount", "allocation_status"},
 	} {

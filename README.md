@@ -10,7 +10,7 @@ Stateless, config-driven Türkiye bordro hesaplama servisi.
 - Çağıran sistem dönem verisini ve gerekiyorsa önceki kümülatif durumu gönderir. Motor hesap sonucunu, matrah ve kesinti kırılımlarını, açıklamaları, uyarıları, kural izini ve bir sonraki dönem durumunu döndürür.
 - Teşvik uygunluğu veya bordro dışı hukuki gerçekler motor tarafından tahmin edilmez; yalnızca dış süreçte doğrulanmış girdiler hesaplanır.
 
-Ana `tr-private-4a` profili özel sektör `4/a` çalışanı için aylık brüt ücret hesabını destekler:
+Ana `tr-private-4a` profili özel sektör `4/a` çalışanı için aylık brüt ücret hesabını destekler; `salary_input_mode: "net"` seçildiğinde aynı sözleşme net ücret hedefinden brütü kuruş bazında çözer. Alan gönderilmezse geriye dönük uyumluluk için `gross` kullanılır:
 
 - çalışan SGK ve işsizlik sigortası primleri;
 - işveren yasal prim maliyetleri;
@@ -28,6 +28,7 @@ Ana `tr-private-4a` profili özel sektör `4/a` çalışanı için aylık brüt 
 - çağıranın işyeri toplamıyla uzlaştırıp personele tahsis ettiği uygun prim günleri üzerinden 2026 asgari ücret desteği;
 - config kaynaklı nakit/ayni kazanç ayrımı, çalışılan gün veya saat miktarı, tarih dilimli günlük limitler ve kazanç satırı bazında SGK/GV/damga matrah istisnaları;
 - temel ücret, brüt prim/ikramiye, brüt fazla çalışma, nakit/işyerinde/kartla yemek ve nakit/ayni ulaşım kodları;
+- `base_salary` için brüt veya net giriş modu; net modda hedef, post-tax kesintilerinden önceki çalışan netidir;
 - açıklamalı sonuç, uyarılar ve kural izi.
 
 `tr-private-4a-sgdp` için ayrıca teknik bir 2026 aday profili vardır. Bu dar profil yalnız `base_salary`, `%7,5` çalışan SGDP, `%22,5` işveren SGDP, `%2,25` kısa vadeli sigorta kolu, gelir/damga vergisi ve asgari ücret istisnalarını hesaplar. SGDP teşvikleri, işveren destekleri, geniş kazanç kataloğu, yan haklar, puantaj ve geriye dönük tahsis; ayrı kaynak ve onay tamamlanana kadar kapalıdır. Gerçek vaka pilotu ile muhasebe/hukuk onayı tamamlanmadığı için [`config/releases/tr-2026-sgdp.01.release.json`](config/releases/tr-2026-sgdp.01.release.json) `candidate` durumundadır ve üretim onayı değildir.
@@ -71,7 +72,7 @@ curl -sS 'http://localhost:8080/v1/capabilities?profile_id=tr-private-4a&rule_se
   -H "Authorization: Bearer $BORDRO_API_KEY"
 ```
 
-Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Her kazanç için miktar birimi, varsa kabul edilen azami birim tutar, nakit ödenip ödenmediği, işveren maliyetine girip girmediği, SGK/GV/damga matrah davranışları, tarihli istisna `periods` dizileri ve gerekli doğrulanmış `required_claim_facts` ilan edilir. Çalışan sigorta primi indirimleri `income_tax_deductions`, işveren özel sağlık/BES kuralları `employer_benefits`, net kesintiler `post_tax_deductions`, puantaj aritmetiği `timekeeping_policy`, geriye dönük tahsis davranışı `retroactive_sgk_policy`, SGK teşvikleri `incentives`, 4691/5746 ücret rejimleri `wage_tax_incentives` ve işyeri bazlı krediler `employer_supports` altında gösterilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
+Bu endpoint aktif profil ve kural sürümünü, config artefaktının `rule_set_sha256` kimliğini, yürürlük aralığını, para birimini, `salary_input_modes` (`gross`, `net`) ve desteklenen kazanç/teşvik/destek kodlarını döndürür. Her kazanç için miktar birimi, varsa kabul edilen azami birim tutar, nakit ödenip ödenmediği, işveren maliyetine girip girmediği, SGK/GV/damga matrah davranışları, tarihli istisna `periods` dizileri ve gerekli doğrulanmış `required_claim_facts` ilan edilir. Çalışan sigorta primi indirimleri `income_tax_deductions`, işveren özel sağlık/BES kuralları `employer_benefits`, net kesintiler `post_tax_deductions`, puantaj aritmetiği `timekeeping_policy`, geriye dönük tahsis davranışı `retroactive_sgk_policy`, SGK teşvikleri `incentives`, 4691/5746 ücret rejimleri `wage_tax_incentives` ve işyeri bazlı krediler `employer_supports` altında gösterilir. Çağıran sistem böylece bu listeleri kendi kodunda tekrar hardcode etmek zorunda kalmaz.
 
 ## Canlı serviste config seçimi
 
@@ -177,6 +178,23 @@ curl -sS http://localhost:8080/v1/calculate \
 ```
 
 `earnings` içinde vergi veya SGK bayrağı gönderilmez. Bu sınıflandırmayı muhasebecinin yönettiği config içindeki `earning_types` belirler. Kullanıcı yalnızca kod, birim tutar ve miktarı gönderir; motor `amount × quantity` hesaplar. Miktarın `payment`, `worked_day` veya `hour` olduğu `/v1/capabilities` yanıtındaki `quantity_unit` alanından keşfedilir. `worked_day` miktarı `employee.days` değerini aşamaz.
+
+### Brüt veya net ücret girişi
+
+Varsayılan `salary_input_mode` değeri `gross`’tur. Net ücret girmek için `base_salary.amount` alanına hedef neti yazıp modu `net` seç:
+
+```json
+{
+  "salary_input_mode": "net",
+  "earnings": [
+    { "code": "base_salary", "amount": "75953.03", "quantity": 1 }
+  ]
+}
+```
+
+Motor `base_salary` brütünü; SGK, gelir vergisi, damga vergisi, kümülatif `prior_state`, istisna ve varsa yan hakları hesaba katarak çözer. Hedef, post-tax kesintilerinden (`post_tax_deductions`) önceki net ücrettir. Sonuçta `salary_input_mode`, `net_salary_target`, çözülen brüt `gross_total` ve net ödeme birlikte döner. Kuruş yuvarlaması nedeniyle hedefin tam karşılığı mümkün değilse motor uygulanabilir ilk üst tutarı seçip `net_salary_target_rounded` uyarısı verir.
+
+Puantaj kullanılıyorsa net hedef `timekeeping.monthly_net_salary` alanına yazılır; `monthly_gross_salary` alanını net modda gönderme. Motor sonucu `timekeeping.monthly_gross_salary` içinde çözülen aylık brütle döndürür. Puantajlı net hedef, ilgili dönemin ücreti ve puantajdan türeyen zamlı çalışmaların toplam netini hedefler.
 
 Aktif `tr-2026.12` paketi önceki dokuz kazanca ek olarak yalnız puantaj katmanının ürettiği `derived_overtime_pay` ve `derived_extra_hours_pay` kodlarını destekler. Hazır hesaplanmış çalışma ücreti hâlâ `overtime_pay` ile gönderilebilir; aynı istekte `timekeeping` kullanılırsa motorun üreteceği `base_salary` ve türetilmiş zamlı çalışma kodları ayrıca gönderilemez.
 

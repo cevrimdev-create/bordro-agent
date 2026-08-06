@@ -65,6 +65,54 @@ func TestCalculateEndpoint(t *testing.T) {
 	}
 }
 
+func TestCalculateEndpointAcceptsNetSalaryMode(t *testing.T) {
+	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+
+	target, _ := money.Parse("28075.50")
+	input := domain.CalculationInput{
+		ProfileID:       "tr-private-4a",
+		RuleSetVersion:  "tr-2026.01",
+		SalaryInputMode: domain.SalaryInputModeNet,
+		Period:          "2026-07",
+		PaymentDate:     "2026-07-31",
+		Employee: domain.EmployeeFacts{
+			OpaqueID:         "employee-net-api-test",
+			InsuranceProfile: "4a",
+			Days:             30,
+			Hours:            225,
+		},
+		Earnings:   []domain.Earning{{Code: "base_salary", Amount: target, Quantity: 1}},
+		PriorState: domain.PriorState{Year: 2026},
+	}
+	body, err := json.Marshal(input)
+	if err != nil {
+		t.Fatalf("marshal input: %v", err)
+	}
+
+	handler := NewServer(engine.New(config), config).Handler()
+	request := httptest.NewRequest(http.MethodPost, "/v1/calculate", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var result domain.CalculationResult
+	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if result.SalaryInputMode != domain.SalaryInputModeNet || result.NetSalaryTarget == nil || result.NetSalaryTarget.String() != "28075.50" {
+		t.Fatalf("unexpected net salary metadata: %#v", result)
+	}
+	if result.GrossTotal.String() != "33030.00" || result.NetPay.String() != "28075.50" {
+		t.Fatalf("unexpected net salary result: gross=%s net=%s", result.GrossTotal.String(), result.NetPay.String())
+	}
+}
+
 func TestCapabilitiesEndpointDescribesLoadedRuleSet(t *testing.T) {
 	config, err := rules.LoadFile(filepath.Join("..", "..", "config", "tr-2026.01.json"))
 	if err != nil {
@@ -92,6 +140,9 @@ func TestCapabilitiesEndpointDescribesLoadedRuleSet(t *testing.T) {
 	}
 	if response.RuleSetSHA256 != config.ArtifactSHA256 || len(response.RuleSetSHA256) != 64 {
 		t.Fatalf("unexpected rule set digest: %q", response.RuleSetSHA256)
+	}
+	if len(response.SalaryInputModes) != 2 || response.SalaryInputModes[0] != "gross" || response.SalaryInputModes[1] != "net" {
+		t.Fatalf("unexpected salary input modes: %#v", response.SalaryInputModes)
 	}
 	if len(response.EarningTypes) != len(config.EarningTypes) || response.EarningTypes[0].Code != "base_salary" {
 		t.Fatalf("unexpected earning capabilities: %#v", response.EarningTypes)

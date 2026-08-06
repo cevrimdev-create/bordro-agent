@@ -83,6 +83,12 @@ Yanıt normal bordro sonucunu `result` altında taşır:
 
 `calculation.profile_id` ve `calculation.rule_set_version`, envelope içindeki config kimliğiyle birebir eşleşmelidir. SHA alanının config metadata’sı ile sonuçta aynı olması, hesabın iletilen artefaktla yapıldığını gösterir. Config’i parse edip yeniden serialize etmek iç formatlamayı veya alan sırasını değiştirebileceğinden farklı SHA üretebilir; yukarıdaki örnek exact JSON nesnesini korur.
 
+### Net ücret girdisi
+
+`calculation.salary_input_mode` gönderilmezse `gross` kabul edilir. Net ücret hedefiyle hesaplamak için `calculation.salary_input_mode: "net"` seçilir ve tek `base_salary` satırının `amount` alanına net hedef yazılır. Motor bu hedefi, caller-supplied config ve `prior_state` içindeki kümülatif durumla birlikte değerlendirip brüt maaşı çözer. Hedef, `post_tax_deductions` uygulanmadan önceki net ücrettir. Puantajlı hesaplarda net hedef `calculation.timekeeping.monthly_net_salary` alanındadır; brüt modda `monthly_gross_salary` kullanılır.
+
+Yanıtta `result.salary_input_mode`, net modda `result.net_salary_target`, çözülen `gross_total` ve `net_pay` birlikte bulunur. Kuruş bazındaki yuvarlama nedeniyle hedefin tam karşılığı bulunamazsa sonuç uygulanabilir ilk üst net tutarı ve `net_salary_target_rounded` uyarısını taşır.
+
 ## 3. Batch hesabı
 
 ```http
