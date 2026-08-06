@@ -29,6 +29,7 @@ type capabilitiesResponse struct {
 	ValidFrom                string                              `json:"valid_from"`
 	ValidTo                  string                              `json:"valid_to"`
 	Currency                 string                              `json:"currency"`
+	SalaryInputModes         []string                            `json:"salary_input_modes"`
 	EarningTypes             []earningCapability                 `json:"earning_types"`
 	IncomeTaxDeductionLimits *incomeTaxDeductionLimitsCapability `json:"income_tax_deduction_limits,omitempty"`
 	IncomeTaxDeductions      []incomeTaxDeductionCapability      `json:"income_tax_deductions"`
@@ -602,6 +603,7 @@ func (s *Server) capabilities(w http.ResponseWriter, r *http.Request) {
 		ValidFrom:                config.ValidFrom,
 		ValidTo:                  config.ValidTo,
 		Currency:                 config.Currency,
+		SalaryInputModes:         []string{string(domain.SalaryInputModeGross), string(domain.SalaryInputModeNet)},
 		EarningTypes:             earningTypes,
 		IncomeTaxDeductionLimits: incomeTaxDeductionLimits,
 		IncomeTaxDeductions:      incomeTaxDeductions,

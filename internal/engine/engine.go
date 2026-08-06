@@ -61,20 +61,36 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 	if err := e.validateInput(in); err != nil {
 		return domain.CalculationResult{}, err
 	}
-	timekeeping, err := e.applyTimekeepingDerivation(&in)
-	if err != nil {
-		return domain.CalculationResult{}, err
+	salaryInputMode := in.EffectiveSalaryInputMode()
+	var netSalaryTarget *money.Money
+	if salaryInputMode == domain.SalaryInputModeNet {
+		target, err := e.netSalaryTarget(in)
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
+		netSalaryTarget = &target
+		in, err = e.solveNetSalary(ctx, in)
+		if err != nil {
+			return domain.CalculationResult{}, err
+		}
 	}
+
 	postTaxClaims := append([]domain.PostTaxDeductionClaim(nil), in.PostTaxDeductions...)
 	in.PostTaxDeductions = nil
-	var result domain.CalculationResult
-	if len(in.EmployerBenefits) > 0 {
-		result, err = e.calculateWithEmployerBenefits(ctx, in)
-	} else {
-		result, err = e.calculateCore(ctx, in, false)
-	}
+	result, timekeeping, err := e.calculateGrossInput(ctx, in)
 	if err != nil {
 		return domain.CalculationResult{}, err
+	}
+	result.SalaryInputMode = salaryInputMode
+	result.NetSalaryTarget = netSalaryTarget
+	if salaryInputMode == domain.SalaryInputModeNet {
+		result.Explanations = append(result.Explanations, "Net ücret hedefi, vergi ve SGK kuralları uygulanarak kuruş bazında brüte çözüldü; hedef post-tax kesintilerinden önceki net ücrettir.")
+		if netSalaryTarget != nil && result.NetPay != *netSalaryTarget {
+			result.Warnings = append(result.Warnings, domain.Warning{
+				Code:    "net_salary_target_rounded",
+				Message: "Net ücret hedefi kuruş bazındaki vergi/prim yuvarlamaları nedeniyle hedefin hemen üzerindeki uygulanabilir tutara çözüldü.",
+			})
+		}
 	}
 	if timekeeping != nil {
 		result.Timekeeping = timekeeping
@@ -84,6 +100,23 @@ func (e *Engine) Calculate(ctx context.Context, in domain.CalculationInput) (dom
 		}
 	}
 	return e.applyPostTaxDeductions(result, postTaxClaims)
+}
+
+func (e *Engine) calculateGrossInput(ctx context.Context, in domain.CalculationInput) (domain.CalculationResult, *domain.TimekeepingDerivation, error) {
+	timekeeping, err := e.applyTimekeepingDerivation(&in)
+	if err != nil {
+		return domain.CalculationResult{}, nil, err
+	}
+	var result domain.CalculationResult
+	if len(in.EmployerBenefits) > 0 {
+		result, err = e.calculateWithEmployerBenefits(ctx, in)
+	} else {
+		result, err = e.calculateCore(ctx, in, false)
+	}
+	if err != nil {
+		return domain.CalculationResult{}, nil, err
+	}
+	return result, timekeeping, nil
 }
 
 func (e *Engine) calculateCore(ctx context.Context, in domain.CalculationInput, validate bool) (domain.CalculationResult, error) {
@@ -1253,6 +1286,11 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 	add := func(code, field, message string) {
 		validation.Issues = append(validation.Issues, Issue{Code: code, Field: field, Message: message})
 	}
+	salaryInputMode := in.EffectiveSalaryInputMode()
+	if salaryInputMode != domain.SalaryInputModeGross && salaryInputMode != domain.SalaryInputModeNet {
+		add("invalid_enum", "salary_input_mode", "salary_input_mode gross veya net olmalıdır")
+	}
+	e.validateSalaryInput(in, salaryInputMode, add)
 	for _, field := range in.MissingRequiredJSONFields() {
 		add("missing_required_fact", field, "alan JSON isteğinde açıkça gönderilmelidir")
 	}
@@ -1495,8 +1533,20 @@ func (e *Engine) validateInput(in domain.CalculationInput) error {
 		if policy == nil {
 			add("unsupported_timekeeping", "timekeeping", "aktif config puantajdan kazanç türetmeyi desteklemiyor")
 		} else {
-			if summary.MonthlyGrossSalary <= 0 {
-				add("invalid_amount", "timekeeping.monthly_gross_salary", "aylık brüt sözleşme ücreti pozitif olmalıdır")
+			if salaryInputMode == domain.SalaryInputModeNet {
+				if summary.MonthlyNetSalary <= 0 {
+					add("invalid_amount", "timekeeping.monthly_net_salary", "aylık net sözleşme ücreti pozitif olmalıdır")
+				}
+				if summary.MonthlyGrossSalary != 0 {
+					add("unexpected_field", "timekeeping.monthly_gross_salary", "salary_input_mode net iken monthly_gross_salary gönderilmemelidir")
+				}
+			} else {
+				if summary.MonthlyGrossSalary <= 0 {
+					add("invalid_amount", "timekeeping.monthly_gross_salary", "aylık brüt sözleşme ücreti pozitif olmalıdır")
+				}
+				if summary.MonthlyNetSalary != 0 {
+					add("unexpected_field", "timekeeping.monthly_net_salary", "salary_input_mode gross iken monthly_net_salary gönderilmemelidir")
+				}
 			}
 			if summary.WorkedDays < 0 || summary.WorkedDays > policy.SalaryMonthDays {
 				add("invalid_range", "timekeeping.worked_days", "çalışılan gün sayısı config maaş ayı gün aralığında olmalıdır")

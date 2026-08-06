@@ -55,6 +55,12 @@ SGDP çalışan payı gerçek ücret gelir vergisi matrahından `%7,5` olarak d�
 | `transport_service_in_kind` | çalışılan gün | Hayır | Hariç | Hariç |
 | `transport_card_in_kind` | çalışılan gün | Hayır | Hariç | Günlük 158 TL istisna; aşan tutar bu kodda reddedilir |
 
+### Brüt/net maaş girişi
+
+Hesap isteği `salary_input_mode` alanını göndermezse `gross` kabul edilir ve `earnings[].amount` içindeki `base_salary` tutarı brüttür. `salary_input_mode: "net"` seçildiğinde tek ve `quantity: 1` olan `base_salary.amount` net hedef olur; motor brüt tutarı SGK, vergi, istisna, kümülatif `prior_state` ve varsa işveren menfaatleriyle birlikte kuruş bazında çözer. Hedef, `post_tax_deductions` uygulanmadan önceki çalışanın net ücretidir.
+
+`timekeeping` kullanılan istekte net mod için `timekeeping.monthly_net_salary`, brüt mod için `timekeeping.monthly_gross_salary` gönderilir. İki maaş alanı aynı istekte birlikte gönderilmez. Çözülen puantaj aylık brütü sonuçtaki `timekeeping.monthly_gross_salary` alanında görünür.
+
 Nakit yemek ve yemek kartı istisnası, satır toplamı ile günlük sınır × `quantity` değerinden küçük olanına uygulanır; aşan kısım ilgili matraha girer. SGK günlük sınırı 1 Ocak–16 Nisan 2026 için 158 TL, 17 Nisan 2026 ve sonrası için 300 TL’dir. GVK kapsamındaki gelir ve buna bağlı damga vergisi istisnası günlük 300 TL’dir. Dayanaklar [7577 sayılı Kanun](https://cdn.tbmm.gov.tr/KKBSPublicFile/D28/Y4/KanunMetni/b462ed83-523b-4301-a0ba-e50b92580ea7.htm), [18 Nisan 2026 Sosyal Sigorta İşlemleri Yönetmeliği değişikliği](https://www.resmigazete.gov.tr/eskiler/2026/04/20260418.pdf), [SGK 2026/12 Genelge metni](https://www.lexpera.com.tr/resmi-gazete/metin/yemek-bedeli-konulu-07-05-2026-tarihli-ve-2026-12-sayili-genelge), [GİB 2026 ücret geliri sayfası](https://www.gib.gov.tr/vergi-konulari/1_bireysel/11_ucret_geliri/11) ve [GİB yemek bedeli damga vergisi özelgesi](https://gib.gov.tr/mevzuat/kanun/438/ozelge/38543) olarak config’te tutulur.
 
 Config’te `dated_per_unit_exemption`, config yürürlük aralığını boşluk ve çakışma olmadan tamamen kaplayan `periods` dizisiyle tanımlanır. Payroll ayı tek dilime düşüyorsa motor günlük sınırı kendisi seçer. Nisan 2026 gibi ay içinde kural değişiyorsa ilgili `worked_day` kazancı, her biri tek bir kural diliminde kalan kronolojik `segments` ile gönderilmelidir. Segment `quantity` toplamı kazanç miktarıyla eşleşmeli; sonuç aynı segmentlerin matrah/istisna kırılımlarını geri döndürür.

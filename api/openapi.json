@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Bordro Agent API",
-    "version": "0.17.0",
-    "description": "Config-driven Türkiye payroll calculation API. All endpoints except GET /healthz require the BORDRO_API_KEY value as an Authorization: Bearer token. Bundled rule sets can be switched in memory at runtime; tenant authorization and rate limiting remain gateway responsibilities."
+    "version": "0.18.0",
+    "description": "Config-driven Türkiye payroll calculation API. All endpoints except GET /healthz require the BORDRO_API_KEY value as an Authorization: Bearer token. Bundled rule sets can be switched in memory at runtime; tenant authorization and rate limiting remain gateway responsibilities. Salary input can be selected as gross or net; net mode solves the required gross amount before post-tax deductions."
   },
   "security": [
     { "bearerAuth": [] }
@@ -925,7 +925,6 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "monthly_gross_salary",
           "worked_days",
           "paid_days",
           "unpaid_days",
@@ -935,8 +934,19 @@
           "attendance_confirmed",
           "overtime_classification_confirmed"
         ],
+        "anyOf": [
+          { "required": ["monthly_gross_salary"] },
+          { "required": ["monthly_net_salary"] }
+        ],
         "properties": {
-          "monthly_gross_salary": { "$ref": "#/components/schemas/Money" },
+          "monthly_gross_salary": {
+            "allOf": [{ "$ref": "#/components/schemas/Money" }],
+            "description": "Used when calculation.salary_input_mode is gross"
+          },
+          "monthly_net_salary": {
+            "allOf": [{ "$ref": "#/components/schemas/Money" }],
+            "description": "Net salary target used when calculation.salary_input_mode is net; the engine solves monthly_gross_salary"
+          },
           "worked_days": { "type": "integer", "minimum": 0 },
           "paid_days": { "type": "integer", "minimum": 1 },
           "unpaid_days": { "type": "integer", "minimum": 0 },
@@ -1006,6 +1016,12 @@
             "examples": [
               "tr-2026.12"
             ]
+          },
+          "salary_input_mode": {
+            "type": "string",
+            "enum": ["gross", "net"],
+            "default": "gross",
+            "description": "Interprets the base_salary amount as gross or as a net target. Omitted means gross."
           },
           "period": {
             "type": "string",
@@ -1623,6 +1639,7 @@
           "rule_set_sha256",
           "period",
           "employee_id",
+          "salary_input_mode",
           "gross_total",
           "earnings",
           "income_tax_deductions",
@@ -1658,6 +1675,14 @@
           },
           "employee_id": {
             "type": "string"
+          },
+          "salary_input_mode": {
+            "type": "string",
+            "enum": ["gross", "net"]
+          },
+          "net_salary_target": {
+            "allOf": [{ "$ref": "#/components/schemas/Money" }],
+            "description": "Requested net salary before post-tax deductions; present when salary_input_mode is net"
           },
           "gross_total": {
             "allOf": [
@@ -2707,6 +2732,7 @@
           "valid_from",
           "valid_to",
           "currency",
+          "salary_input_modes",
           "earning_types",
           "income_tax_deductions",
           "employer_benefits",
@@ -2743,6 +2769,15 @@
             "enum": [
               "TRY"
             ]
+          },
+          "salary_input_modes": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "enum": ["gross", "net"]
+            },
+            "description": "Salary input modes supported by the calculation contract"
           },
           "earning_types": {
             "type": "array",

@@ -12,6 +12,7 @@ import (
 type CalculationInput struct {
 	ProfileID                      string                    `json:"profile_id"`
 	RuleSetVersion                 string                    `json:"rule_set_version"`
+	SalaryInputMode                SalaryInputMode           `json:"salary_input_mode,omitempty"`
 	Period                         string                    `json:"period"`
 	PaymentDate                    string                    `json:"payment_date"`
 	Company                        CompanyFacts              `json:"company"`
@@ -38,6 +39,22 @@ type CalculationInput struct {
 	InternalStampTaxGrossAdjustment  money.Money                           `json:"-"`
 	InternalIncomeTaxDeductions      []InternalIncomeTaxDeductionCandidate `json:"-"`
 	InternalSharedLimitReservations  []InternalSharedLimitReservation      `json:"-"`
+}
+
+// SalaryInputMode controls how the base salary amount is interpreted. The
+// empty value is kept as a backwards-compatible alias for gross input.
+type SalaryInputMode string
+
+const (
+	SalaryInputModeGross SalaryInputMode = "gross"
+	SalaryInputModeNet   SalaryInputMode = "net"
+)
+
+func (in CalculationInput) EffectiveSalaryInputMode() SalaryInputMode {
+	if in.SalaryInputMode == "" {
+		return SalaryInputModeGross
+	}
+	return in.SalaryInputMode
 }
 
 // BatchCalculationInput groups a complete workplace-period calculation set.
@@ -230,6 +247,7 @@ type PostTaxDeductionClaim struct {
 // records; the engine only applies the published config arithmetic.
 type TimekeepingInput struct {
 	MonthlyGrossSalary              money.Money `json:"monthly_gross_salary"`
+	MonthlyNetSalary                money.Money `json:"monthly_net_salary,omitempty"`
 	WorkedDays                      int         `json:"worked_days"`
 	PaidDays                        int         `json:"paid_days"`
 	UnpaidDays                      int         `json:"unpaid_days"`
@@ -381,6 +399,8 @@ type CalculationResult struct {
 	RuleSetSHA256                   string                                 `json:"rule_set_sha256"`
 	Period                          string                                 `json:"period"`
 	EmployeeID                      string                                 `json:"employee_id"`
+	SalaryInputMode                 SalaryInputMode                        `json:"salary_input_mode"`
+	NetSalaryTarget                 *money.Money                           `json:"net_salary_target,omitempty"`
 	GrossTotal                      money.Money                            `json:"gross_total"`
 	Earnings                        []EarningLineItem                      `json:"earnings"`
 	IncomeTaxDeductions             []IncomeTaxDeductionLineItem           `json:"income_tax_deductions"`
